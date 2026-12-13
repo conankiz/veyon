@@ -78,8 +78,10 @@ Bản `demo.dll` trong gói này thêm vào menu của nút **Demo** (mũi tên 
    màn hình học viên tự đi theo.
 4. Muốn share lại cả màn hình: chọn **All screens** (hoặc một màn hình) trong cùng menu.
 
-Lưu ý: Veyon chụp màn hình rồi cắt theo vùng cửa sổ, nên cửa sổ khác kéo đè lên trên thì học viên cũng thấy.
-Thu nhỏ cửa sổ xuống taskbar thì học viên giữ nguyên vùng cũ (thấy phần màn hình phía sau).
+Khi cửa sổ đang share bị thu nhỏ, bị đóng hoặc bị cửa sổ của ứng dụng khác đè lên (kể cả Veyon Master),
+màn hình học viên chuyển sang màu đen với dòng "The demo is paused", để học viên không thấy nội dung khác.
+Đưa cửa sổ lên trên cùng lại là học viên thấy tiếp. Vì vậy sau khi bấm Demo, hãy bấm vào cửa sổ cần share để
+đưa nó lên trước Veyon Master. Menu, hộp thoại của chính ứng dụng đang share thì không làm tạm dừng.
 Cả máy giáo viên và máy học viên đều phải có `demo.dll` mới.
 
 ## Xả băng / đóng băng Shadow Defender cho cả phòng

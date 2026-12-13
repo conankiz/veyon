@@ -113,6 +113,19 @@ BOOL CALLBACK collectWindow(HWND hwnd, LPARAM lParam)
 	return TRUE;
 }
 
+bool frameBounds(HWND hwnd, RECT* rect)
+{
+	return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, rect, sizeof(*rect))) ||
+		   GetWindowRect(hwnd, rect) != FALSE;
+}
+
+bool isShellWindow(HWND hwnd)
+{
+	wchar_t className[64]{};
+	GetClassNameW(hwnd, className, 63);
+	return lstrcmpW(className, L"Shell_TrayWnd") == 0 || lstrcmpW(className, L"Shell_SecondaryTrayWnd") == 0;
+}
+
 BOOL CALLBACK uniteMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM lParam)
 {
 	auto desktop = reinterpret_cast<RECT*>(lParam);
@@ -156,6 +169,60 @@ bool DemoWindowList::isMinimized(std::uintptr_t handle)
 std::wstring DemoWindowList::title(std::uintptr_t handle)
 {
 	return isValid(handle) ? windowTitle(toHwnd(handle)) : std::wstring{};
+}
+
+
+
+bool DemoWindowList::isCovered(std::uintptr_t handle)
+{
+	if (isValid(handle) == false || IsIconic(toHwnd(handle)))
+	{
+		return false;
+	}
+
+	PhysicalPixelScope physicalPixels;
+
+	const auto hwnd = toHwnd(handle);
+	RECT window{};
+	if (frameBounds(hwnd, &window) == false)
+	{
+		return false;
+	}
+
+	DWORD processId = 0;
+	GetWindowThreadProcessId(hwnd, &processId);
+
+	// all windows above it in Z order
+	for (auto above = GetWindow(hwnd, GW_HWNDPREV); above != nullptr; above = GetWindow(above, GW_HWNDPREV))
+	{
+		if (IsWindowVisible(above) == FALSE || IsIconic(above) || isCloaked(above) || isShellWindow(above))
+		{
+			continue;
+		}
+
+		// click-through overlays don't hide anything
+		const auto exStyle = GetWindowLongPtrW(above, GWL_EXSTYLE);
+		if (exStyle & WS_EX_TRANSPARENT)
+		{
+			continue;
+		}
+
+		DWORD aboveProcessId = 0;
+		GetWindowThreadProcessId(above, &aboveProcessId);
+		if (aboveProcessId == processId)
+		{
+			continue;
+		}
+
+		RECT other{};
+		RECT overlap{};
+		if (frameBounds(above, &other) && IntersectRect(&overlap, &window, &other))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 
@@ -220,6 +287,11 @@ bool DemoWindowList::isMinimized(std::uintptr_t)
 std::wstring DemoWindowList::title(std::uintptr_t)
 {
 	return {};
+}
+
+bool DemoWindowList::isCovered(std::uintptr_t)
+{
+	return false;
 }
 
 void DemoWindowList::restore(std::uintptr_t)

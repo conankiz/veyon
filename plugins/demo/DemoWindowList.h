@@ -39,6 +39,10 @@ bool isValid(std::uintptr_t handle);
 bool isMinimized(std::uintptr_t handle);
 std::wstring title(std::uintptr_t handle);
 
+// whether another window lies on top of a part of the window which is on the screen; windows of the
+// same process (menus, tooltips, dialogs of the application) don't count
+bool isCovered(std::uintptr_t handle);
+
 // restores a minimized window, so that it can be seen
 void restore(std::uintptr_t handle);
 
