@@ -127,7 +127,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $sync = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1 | Out-Null }
+          $sync = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1 }
           # fake CmdTool: records its calls, /list reports shadow mode while C:\SDFake\frozen exists,
           # /exit removes it (as after the reboot), /enter creates it
           New-Item -ItemType Directory -Force C:\SDFake | Out-Null
