@@ -112,6 +112,16 @@ jobs:
           $log = Get-Content C:\ProgramData\VeyonUpdate\sync.log
           Write-Output $log
           if (($log | Select-String "updating networkdiscovery.dll").Count -ne 1) { throw "plugin was copied more than once" }
+          # plugin update while the old DLL is in use (as by a running Veyon Master) and the service was stopped
+          Stop-Service VeyonService
+          $bytes = [IO.File]::ReadAllBytes("C:\VeyonUpdate\networkdiscovery.dll") + [byte[]](0)
+          [IO.File]::WriteAllBytes("C:\VeyonUpdate\networkdiscovery.dll", $bytes)
+          $lock = [IO.File]::Open("C:\Veyon\plugins\networkdiscovery.dll", "Open", "Read", "Read, Delete")
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1
+          $lock.Close()
+          Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 5
+          if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running after update" }
+          if ((Get-FileHash C:\Veyon\plugins\networkdiscovery.dll).Hash -ne (Get-FileHash C:\VeyonUpdate\networkdiscovery.dll).Hash) { throw "plugin in use was not updated" }
           Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
       - uses: actions/upload-artifact@v4
         with:

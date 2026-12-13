@@ -197,14 +197,22 @@ try
 	if (Test-Path $plugin)
 	{
 		$installedPlugin = Join-Path $veyonDir "plugins\networkdiscovery.dll"
+		# left over from an update while the old file was in use
+		Remove-Item -Force "$installedPlugin.old" -ErrorAction SilentlyContinue
 		$sourceHash = Get-FileHashString $plugin
 		$installedHash = if (Test-Path $installedPlugin) { Get-FileHashString $installedPlugin } else { "" }
 
 		if ($sourceHash -ne $installedHash)
 		{
 			Write-Log "updating networkdiscovery.dll"
-			Invoke-Quiet $wcli service stop | Out-Null
-			Start-Sleep -Seconds 2
+			# a loaded DLL (e.g. by a running Veyon Master) can't be overwritten but can be renamed,
+			# so the service keeps running and loads the new file when it is restarted below
+			$oldPlugin = "$installedPlugin.old"
+			Remove-Item -Force $oldPlugin -ErrorAction SilentlyContinue
+			if (Test-Path $installedPlugin)
+			{
+				Move-Item -Force $installedPlugin $oldPlugin
+			}
 			Copy-Item -Force $plugin $installedPlugin
 			$state.PluginHash = $sourceHash
 			$restartService = $true
@@ -278,10 +286,28 @@ try
 
 	Save-State
 }
+catch
+{
+	Write-Log "ERROR: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+	$failed = $true
+}
 finally
 {
+	# the Veyon Service must always run, whatever happened above (also repairs a service stopped by older versions)
+	$service = Get-Service -Name VeyonService -ErrorAction SilentlyContinue
+	if ($service -and $service.Status -ne "Running")
+	{
+		Write-Log "Veyon Service was $($service.Status), starting it"
+		Start-Service -Name VeyonService -ErrorAction SilentlyContinue
+	}
+
 	if ($mappedShare)
 	{
 		Invoke-Quiet net.exe use $mappedShare /delete /y | Out-Null
 	}
+}
+
+if ($failed)
+{
+	exit 1
 }
