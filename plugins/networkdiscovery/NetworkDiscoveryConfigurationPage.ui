@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NetworkDiscoveryConfigurationPage</class>
+ <widget class="QWidget" name="NetworkDiscoveryConfigurationPage">
+  <property name="windowTitle">
+   <string>Network discovery</string>
+  </property>
+  <property name="windowIcon">
+   <iconset resource="networkdiscovery.qrc">
+    <normaloff>:/networkdiscovery/networkdiscovery.png</normaloff>:/networkdiscovery/networkdiscovery.png</iconset>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <widget class="QLabel" name="introLabel">
+     <property name="text">
+      <string>Client computers answer discovery queries of the Veyon Master so they show up automatically, even if their IP addresses are assigned dynamically via DHCP. To use it, select "Automatic discovery" as network object directory in the general settings on the computer running Veyon Master. Use the same port and shared secret on all computers.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="generalGroupBox">
+     <property name="title">
+      <string>General</string>
+     </property>
+     <layout class="QGridLayout" name="generalLayout" columnstretch="0,1">
+      <item row="0" column="0" colspan="2">
+       <widget class="QCheckBox" name="responderEnabled">
+        <property name="text">
+         <string>Answer discovery queries on this computer</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="portLabel">
+        <property name="text">
+         <string>UDP port</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QSpinBox" name="port">
+        <property name="minimum">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <number>65535</number>
+        </property>
+        <property name="value">
+         <number>11500</number>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="sharedSecretLabel">
+        <property name="text">
+         <string>Shared secret</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QLineEdit" name="sharedSecret">
+        <property name="echoMode">
+         <enum>QLineEdit::Password</enum>
+        </property>
+        <property name="placeholderText">
+         <string>recommended: only computers knowing the secret are discovered</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="locationLabel">
+        <property name="text">
+         <string>Location of this computer</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QLineEdit" name="location">
+        <property name="placeholderText">
+         <string>empty: group computers by subnet</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0" colspan="2">
+       <widget class="QCheckBox" name="includeBuiltinDirectory">
+        <property name="text">
+         <string>Also show locations and computers of the builtin directory</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="advancedGroupBox">
+     <property name="title">
+      <string>Advanced</string>
+     </property>
+     <layout class="QGridLayout" name="advancedLayout" columnstretch="0,1">
+      <item row="0" column="0">
+       <widget class="QLabel" name="queryIntervalLabel">
+        <property name="text">
+         <string>Query interval</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QSpinBox" name="queryInterval">
+        <property name="suffix">
+         <string> s</string>
+        </property>
+        <property name="minimum">
+         <number>2</number>
+        </property>
+        <property name="maximum">
+         <number>3600</number>
+        </property>
+        <property name="value">
+         <number>10</number>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="offlineTimeoutLabel">
+        <property name="text">
+         <string>Remove computers not answering for</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QSpinBox" name="offlineTimeout">
+        <property name="specialValueText">
+         <string>never</string>
+        </property>
+        <property name="suffix">
+         <string> s</string>
+        </property>
+        <property name="minimum">
+         <number>0</number>
+        </property>
+        <property name="maximum">
+         <number>86400</number>
+        </property>
+        <property name="singleStep">
+         <number>60</number>
+        </property>
+        <property name="value">
+         <number>300</number>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="additionalBroadcastAddressesLabel">
+        <property name="text">
+         <string>Additional broadcast addresses</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QLineEdit" name="additionalBroadcastAddresses">
+        <property name="placeholderText">
+         <string>e.g. 10.0.2.255, 10.0.3.255 for subnets behind routers</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>40</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources>
+  <include location="networkdiscovery.qrc"/>
+ </resources>
+ <connections/>
+</ui>

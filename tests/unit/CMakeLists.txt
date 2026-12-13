@@ -17,6 +17,49 @@ if(WITH_TESTS)
 
 	add_test(NAME TextMessageSanitizerTest COMMAND TextMessageSanitizerTest)
 
+	#
+	# NetworkDiscoveryProtocolTest: datagram encoding, signature checks and input bounds (QtCore only)
+	#
+	add_executable(NetworkDiscoveryProtocolTest
+		core/NetworkDiscoveryProtocolTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/networkdiscovery/NetworkDiscoveryProtocol.cpp
+	)
+
+	target_include_directories(NetworkDiscoveryProtocolTest PRIVATE ${CMAKE_SOURCE_DIR}/plugins/networkdiscovery)
+
+	target_link_libraries(NetworkDiscoveryProtocolTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		Qt${QT_MAJOR_VERSION}::Core
+	)
+
+	add_test(NAME NetworkDiscoveryProtocolTest COMMAND NetworkDiscoveryProtocolTest)
+
+	#
+	# NetworkDiscoveryTest: responder and directory discover each other over UDP on loopback
+	#
+	add_executable(NetworkDiscoveryTest
+		core/NetworkDiscoveryTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/networkdiscovery/NetworkDiscoveryConfiguration.cpp
+		${CMAKE_SOURCE_DIR}/plugins/networkdiscovery/NetworkDiscoveryDirectory.cpp
+		${CMAKE_SOURCE_DIR}/plugins/networkdiscovery/NetworkDiscoveryProtocol.cpp
+		${CMAKE_SOURCE_DIR}/plugins/networkdiscovery/NetworkDiscoveryResponder.cpp
+	)
+
+	set_default_target_properties(NetworkDiscoveryTest)
+	target_include_directories(NetworkDiscoveryTest PRIVATE ${CMAKE_SOURCE_DIR}/plugins/networkdiscovery)
+
+	target_link_libraries(NetworkDiscoveryTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		Qt${QT_MAJOR_VERSION}::Network
+		veyon-core
+	)
+
+	if(VEYON_BUILD_LINUX)
+		add_dependencies(NetworkDiscoveryTest linux-platform)
+	endif()
+
+	add_test(NAME NetworkDiscoveryTest COMMAND NetworkDiscoveryTest)
+
 endif()
 
 if(WITH_TESTS AND VEYON_BUILD_LINUX)
