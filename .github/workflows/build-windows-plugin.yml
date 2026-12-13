@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Submodules
         shell: bash
-        run: git submodule update --init --depth 1 3rdparty/kldap 3rdparty/libvncserver 3rdparty/ultravnc 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver
+        run: git submodule update --init --depth 1 3rdparty/libvncserver
       # MINGW64 uses msvcrt like the official build
       - uses: msys2/setup-msys2@v2
         with:
@@ -49,27 +49,25 @@ jobs:
             mingw-w64-x86_64-toolchain
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-tools
             mingw-w64-x86_64-qt6-5compat
-            mingw-w64-x86_64-qca-qt6
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-lzo2
             mingw-w64-x86_64-libjpeg-turbo
             mingw-w64-x86_64-libpng
             mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-openldap
-            mingw-w64-x86_64-cyrus-sasl
-      - name: Interception library (not packaged in MSYS2)
+            git
+      # QCA (headers and import library for veyon-core) is no longer packaged for MINGW64
+      - name: QCA
         run: |
-          url=https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library
-          curl -fsSL -o /mingw64/include/interception.h $url/interception.h
-          curl -fsSL -o interception.c $url/interception.c
-          gcc -O2 -shared -DINTERCEPTION_EXPORT interception.c -o /mingw64/bin/interception.dll \
-            -Wl,--out-implib,/mingw64/lib/libinterception.dll.a
-          rm interception.c
+          git clone --depth 1 --branch v2.3.10 https://github.com/KDE/qca.git /tmp/qca
+          cmake -S /tmp/qca -B /tmp/qca/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_QT6=ON \
+            -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DBUILD_PLUGINS=none -DCMAKE_INSTALL_PREFIX=/mingw64
+          ninja -C /tmp/qca/build install
+      # only veyon-core and the plugin are needed: the plugin is loaded by the official build
       - name: Configure
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON \
+          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)|' CMakeLists.txt
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON -DWITH_CORE_ONLY=ON \
             -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
       - name: Build
         run: |
