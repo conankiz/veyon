@@ -309,10 +309,18 @@ try
 
 	function Get-InstalledVersion([string]$VeyonDir)
 	{
-		if (-not $VeyonDir) { return [version]"0.0" }
+		if (-not $VeyonDir) { return ConvertTo-Version "0" }
 		$core = Join-Path $VeyonDir "veyon-core.dll"
-		if (-not (Test-Path $core)) { return [version]"0.0" }
-		return [version]((Get-Item $core).VersionInfo.ProductVersion -replace '[^0-9.].*$', '')
+		if (-not (Test-Path $core)) { return ConvertTo-Version "0" }
+		return ConvertTo-Version ((Get-Item $core).VersionInfo.ProductVersion -replace '[^0-9.].*$', '')
+	}
+
+	# "4.11.7" and "4.11.7.0" must compare equal ([version] treats a missing part as lower than 0)
+	function ConvertTo-Version([string]$Text)
+	{
+		$parts = @($Text -split '\.' | Where-Object { $_ -ne "" } | ForEach-Object { [int]$_ })
+		while ($parts.Count -lt 4) { $parts += 0 }
+		return [version]::new($parts[0], $parts[1], $parts[2], $parts[3])
 	}
 
 	function Get-FileHashString([string]$Path)
@@ -328,7 +336,7 @@ try
 	$installer = Get-ChildItem -Path $settings.Source -Filter "veyon-*-win64-setup.exe" -ErrorAction SilentlyContinue |
 		ForEach-Object {
 			if ($_.Name -match '^veyon-(\d+\.\d+\.\d+(\.\d+)?)-win64-setup\.exe$') {
-				[pscustomobject]@{ File = $_; Version = [version]$Matches[1] }
+				[pscustomobject]@{ File = $_; Version = ConvertTo-Version $Matches[1] }
 			}
 		} | Sort-Object Version -Descending | Select-Object -First 1
 
