@@ -66,6 +66,8 @@ jobs:
       # only veyon-core and the plugin are needed: the plugin is loaded by the official build
       - name: Configure
         run: |
+          # MSYS2's Qt defines _WIN32_WINNT itself: the redefinition must not fail the build
+          sed -i 's/"-Wall;-Werror"/"-Wall"/' cmake/modules/SetDefaultTargetProperties.cmake
           sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)|' CMakeLists.txt
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON -DWITH_CORE_ONLY=ON \
             -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
