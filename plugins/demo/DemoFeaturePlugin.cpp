@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QCoreApplication>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QScreen>
 
@@ -12,6 +14,7 @@
 #include "DemoConfigurationPage.h"
 #include "DemoFeaturePlugin.h"
 #include "DemoServer.h"
+#include "DemoWindowList.h"
 #include "FeatureWorkerManager.h"
 #include "HostAddress.h"
 #include "Logger.h"
@@ -92,6 +95,7 @@ DemoFeaturePlugin::DemoFeaturePlugin(QObject* parent) :
 	connect(qGuiApp, &QGuiApplication::screenAdded, this, &DemoFeaturePlugin::addScreen);
 	connect(qGuiApp, &QGuiApplication::screenRemoved, this, &DemoFeaturePlugin::removeScreen);
 	connect(&m_demoServerControlTimer, &QTimer::timeout, this, &DemoFeaturePlugin::controlDemoServer);
+	connect(&m_windowTrackingTimer, &QTimer::timeout, this, &DemoFeaturePlugin::trackSharedWindow);
 
 	updateFeatures();
 }
@@ -182,9 +186,22 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 {
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
+		const auto demoClientFeatureUid = feature == m_shareOwnScreenFullScreenFeature ?
+											  m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid();
+
+		if (m_sharedWindow)
+		{
+			// a minimized window can't be shown
+			DemoWindowList::restore(m_sharedWindow);
+		}
+
 		// start demo clients
-		controlFeature(feature == m_shareOwnScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
-					   Operation::Start, {}, computerControlInterfaces);
+		controlFeature(demoClientFeatureUid, Operation::Start, {}, computerControlInterfaces);
+
+		if (m_sharedWindow)
+		{
+			startWindowTracking(demoClientFeatureUid, computerControlInterfaces);
+		}
 
 		// start demo server
 		controlFeature(m_demoServerFeature.uid(), Operation::Start, {},
@@ -256,10 +273,19 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		return true;
 	}
 
+	if (feature.uid() == m_windowSelectionFeatureUid)
+	{
+		selectWindow(master);
+		updateFeatures();
+		return false;
+	}
+
 	const auto screenIndex = m_screenSelectionFeatures.indexOf(feature);
 	if (screenIndex >= 0)
 	{
 		m_screenSelection = screenIndex;
+		m_sharedWindow = 0;
+		m_sharedWindowTitle.clear();
 
 		updateFeatures();
 	}
@@ -281,6 +307,8 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 
 		controlFeature(m_demoClientWindowFeature.uid(), Operation::Stop, {},
 					   {master.localSessionControlInterface().weakPointer()});
+
+		stopWindowTracking(computerControlInterfaces);
 
 		// no demo clients left?
 		if (m_demoServerClients.isEmpty())
@@ -329,6 +357,16 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 	if (message.featureUid() == m_demoClientFullScreenFeature.uid() ||
 		message.featureUid() == m_demoClientWindowFeature.uid())
 	{
+		if (message.command<FeatureCommand>() == FeatureCommand::UpdateViewport)
+		{
+			// only for a running demo client - never start one for it
+			if (server.featureWorkerManager().isWorkerRunning(message.featureUid()))
+			{
+				server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
+			}
+			return true;
+		}
+
 		// if a demo server is started, it's likely that the demo accidentally was
 		// started on master computer as well therefore we deny starting a demo on
 		// hosts on which a demo server is running - exception: debug mode
@@ -435,6 +473,13 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 			}
 			return true;
 
+		case FeatureCommand::UpdateViewport:
+			if (m_demoClient)
+			{
+				m_demoClient->setViewport(message.argument(Argument::Viewport).toRect());
+			}
+			return true;
+
 		case FeatureCommand::StopDemoClient:
 			delete m_demoClient;
 			m_demoClient = nullptr;
@@ -506,12 +551,14 @@ void DemoFeaturePlugin::updateFeatures()
 {
 	m_screenSelectionFeatures.clear();
 
-	if (m_screens.size() > 1)
+	const auto windowSelected = m_sharedWindow != 0;
+
+	if (m_screens.size() > 1 || isWindowSharingSupported())
 	{
-		m_screenSelectionFeatures.reserve(m_screens.size() + 1);
+		m_screenSelectionFeatures.reserve(m_screens.size() + 2);
 
 		auto allScreensFlags = Feature::Flag::Option | Feature::Flag::Master;
-		if (m_screenSelection <= ScreenSelectionNone)
+		if (m_screenSelection <= ScreenSelectionNone && windowSelected == false)
 		{
 			allScreensFlags |= Feature::Flag::Checked;
 		}
@@ -528,17 +575,36 @@ void DemoFeaturePlugin::updateFeatures()
 		int index = 1;
 		for (auto screen : std::as_const(m_screens))
 		{
+			if (m_screens.size() <= 1)
+			{
+				break;
+			}
+
 			const auto name = QStringLiteral("DemoScreen%1").arg(index);
 			const auto screenName = VeyonCore::screenName(*screen, index);
 
 			auto flags = Feature::Flag::Option | Feature::Flag::Master;
-			if (index == m_screenSelection)
+			if (index == m_screenSelection && windowSelected == false)
 			{
 				flags |= Feature::Flag::Checked;
 			}
 
 			m_screenSelectionFeatures.append(Feature{name, flags, Feature::Uid::createUuidV5(m_demoFeature.uid(), name), m_demoFeature.uid(), screenName, {}, {}, {}});
 			++index;
+		}
+
+		if (isWindowSharingSupported())
+		{
+			auto flags = Feature::Flag::Option | Feature::Flag::Master;
+			if (windowSelected)
+			{
+				flags |= Feature::Flag::Checked;
+			}
+
+			const auto displayName = windowSelected ? tr("Window: %1").arg(m_sharedWindowTitle.left(60))
+													: tr("Select window...");
+			m_screenSelectionFeatures.append(Feature{QStringLiteral("DemoWindow"), flags, m_windowSelectionFeatureUid,
+													 m_demoFeature.uid(), displayName, {}, {}, {}});
 		}
 	}
 
@@ -555,6 +621,16 @@ void DemoFeaturePlugin::updateFeatures()
 
 QRect DemoFeaturePlugin::viewportFromScreenSelection() const
 {
+	if (m_sharedWindow)
+	{
+		const auto viewport = sharedWindowViewport();
+		if (viewport.isEmpty() == false)
+		{
+			return viewport;
+		}
+		vWarning() << "shared window not available, sharing all screens";
+	}
+
 	if (m_screenSelection <= ScreenSelectionNone)
 	{
 		return {};
@@ -577,6 +653,127 @@ QRect DemoFeaturePlugin::viewportFromScreenSelection() const
 	}
 
 	return {};
+}
+
+
+
+bool DemoFeaturePlugin::isWindowSharingSupported()
+{
+#ifdef Q_OS_WIN
+	return true;
+#else
+	return false;
+#endif
+}
+
+
+
+bool DemoFeaturePlugin::selectWindow(VeyonMasterInterface& master)
+{
+	const auto windows = DemoWindowList::windows(static_cast<unsigned long>(QCoreApplication::applicationPid()));
+	if (windows.empty())
+	{
+		QMessageBox::information(master.mainWindow(), tr("Share window"), tr("No window found which could be shared."));
+		return false;
+	}
+
+	QStringList titles;
+	titles.reserve(static_cast<int>(windows.size()));
+	int current = 0;
+	for (const auto& window : windows)
+	{
+		if (window.handle == m_sharedWindow)
+		{
+			current = titles.size();
+		}
+		titles.append(QString::fromStdWString(window.title));
+	}
+
+	bool ok = false;
+	const auto title = QInputDialog::getItem(master.mainWindow(), tr("Share window"),
+											 tr("Only the selected window will be shown to the users:"),
+											 titles, current, false, &ok);
+	const auto index = titles.indexOf(title);
+	if (ok == false || index < 0)
+	{
+		return false;
+	}
+
+	m_sharedWindow = windows[static_cast<size_t>(index)].handle;
+	m_sharedWindowTitle = title;
+
+	return true;
+}
+
+
+
+QRect DemoFeaturePlugin::sharedWindowViewport() const
+{
+	const auto rect = DemoWindowList::framebufferRect(m_sharedWindow);
+	if (rect.isEmpty())
+	{
+		return {};
+	}
+
+	return QRect{QPoint{rect.left, rect.top}, QSize{rect.right - rect.left, rect.bottom - rect.top}};
+}
+
+
+
+void DemoFeaturePlugin::startWindowTracking(Feature::Uid demoClientFeatureUid,
+											const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	m_trackedDemoClientFeatureUid = demoClientFeatureUid;
+	for (const auto& computerControlInterface : computerControlInterfaces)
+	{
+		if (m_trackedDemoClients.contains(computerControlInterface) == false)
+		{
+			m_trackedDemoClients.append(computerControlInterface);
+		}
+	}
+
+	m_trackedViewport = sharedWindowViewport();
+	m_windowTrackingTimer.start(WindowTrackingInterval);
+}
+
+
+
+void DemoFeaturePlugin::stopWindowTracking(const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	for (const auto& computerControlInterface : computerControlInterfaces)
+	{
+		m_trackedDemoClients.removeAll(computerControlInterface);
+	}
+
+	if (m_trackedDemoClients.isEmpty())
+	{
+		m_windowTrackingTimer.stop();
+		m_trackedViewport = {};
+	}
+}
+
+
+
+void DemoFeaturePlugin::trackSharedWindow()
+{
+	if (m_trackedDemoClients.isEmpty() || m_sharedWindow == 0)
+	{
+		m_windowTrackingTimer.stop();
+		return;
+	}
+
+	// keep the last area while the window is minimized or closed
+	const auto viewport = sharedWindowViewport();
+	if (viewport.isEmpty() || viewport == m_trackedViewport)
+	{
+		return;
+	}
+
+	m_trackedViewport = viewport;
+
+	sendFeatureMessage(FeatureMessage{m_trackedDemoClientFeatureUid, FeatureCommand::UpdateViewport}
+						   .addArgument(Argument::Viewport, viewport),
+					   m_trackedDemoClients);
 }
 
 

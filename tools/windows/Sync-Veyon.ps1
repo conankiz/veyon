@@ -7,7 +7,7 @@
     The update folder may contain:
 
       veyon-<version>-win64-setup.exe   Veyon installer; installed silently if newer than the installed version
-      networkdiscovery.dll              plugin; copied into the plugins folder when it differs
+      *.dll                             plugins (networkdiscovery.dll, demo.dll); copied into the plugins folder when they differ
       veyon-config.json                 exported configuration; imported when it changed
       <name>_public_key.pem             public key of the teacher computer; imported on student computers
       Sync-Veyon.ps1                    newer version of this script; replaces the installed copy and runs right away
@@ -362,7 +362,6 @@ try
 		Write-Log "Veyon $installedVersion installed"
 
 		# the installer resets the plugin folder and starts the service again: re-apply everything
-		$state.Remove("PluginHash")
 		$state.Remove("ConfigHash")
 		$restartService = $true
 	}
@@ -375,19 +374,19 @@ try
 
 	$wcli = Join-Path $veyonDir "veyon-wcli.exe"
 
-	# 2. plugin
-	$plugin = Join-Path $settings.Source "networkdiscovery.dll"
-	if (Test-Path $plugin)
+	# 2. plugins: every DLL in the update folder replaces the plugin of the same name
+	#    (networkdiscovery.dll, demo.dll with window sharing, ...)
+	foreach ($plugin in Get-ChildItem -Path $settings.Source -Filter "*.dll" -ErrorAction SilentlyContinue)
 	{
-		$installedPlugin = Join-Path $veyonDir "plugins\networkdiscovery.dll"
+		$installedPlugin = Join-Path $veyonDir "plugins\$($plugin.Name)"
 		# left over from an update while the old file was in use
 		Remove-Item -Force "$installedPlugin.old" -ErrorAction SilentlyContinue
-		$sourceHash = Get-FileHashString $plugin
+		$sourceHash = Get-FileHashString $plugin.FullName
 		$installedHash = if (Test-Path $installedPlugin) { Get-FileHashString $installedPlugin } else { "" }
 
 		if ($sourceHash -ne $installedHash)
 		{
-			Write-Log "updating networkdiscovery.dll"
+			Write-Log "updating $($plugin.Name)"
 			# a loaded DLL (e.g. by a running Veyon Master) can't be overwritten but can be renamed,
 			# so the service keeps running and loads the new file when it is restarted below
 			$oldPlugin = "$installedPlugin.old"
@@ -396,8 +395,7 @@ try
 			{
 				Move-Item -Force $installedPlugin $oldPlugin
 			}
-			Copy-Item -Force $plugin $installedPlugin
-			$state.PluginHash = $sourceHash
+			Copy-Item -Force $plugin.FullName $installedPlugin
 			$restartService = $true
 		}
 	}
