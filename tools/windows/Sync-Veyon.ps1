@@ -28,11 +28,36 @@ $LogFile = Join-Path $DataDir "sync.log"
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 
+# runs a native program, ignoring its error output: with $ErrorActionPreference = "Stop", Windows PowerShell
+# turns redirected stderr lines into terminating errors
+function Invoke-Quiet
+{
+	$previous = $ErrorActionPreference
+	$ErrorActionPreference = "Continue"
+	try
+	{
+		$program, $arguments = $args
+		& $program @arguments 2>&1 | Out-Null
+		return $LASTEXITCODE
+	}
+	finally
+	{
+		$ErrorActionPreference = $previous
+	}
+}
+
 function Write-Log([string]$Message)
 {
 	$line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Message
 	Add-Content -Path $LogFile -Value $line -Encoding UTF8
 	Write-Output $line
+}
+
+# log unexpected errors instead of failing silently in the scheduled task
+trap
+{
+	Write-Log "ERROR: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+	exit 1
 }
 
 # keep the log small
@@ -80,7 +105,7 @@ if ($settings.ShareUser -and $settings.SharePassword -and $settings.Source.Start
 			[Security.Cryptography.ProtectedData]::Unprotect($protected, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine))
 		$shareRoot = ($settings.Source -split '\\' | Where-Object { $_ } | Select-Object -First 2) -join '\'
 		$mappedShare = "\\$shareRoot"
-		& net.exe use $mappedShare /user:$($settings.ShareUser) $plain /persistent:no 2>&1 | Out-Null
+		Invoke-Quiet net.exe use $mappedShare /user:$($settings.ShareUser) $plain /persistent:no | Out-Null
 	}
 	catch
 	{
@@ -178,7 +203,7 @@ try
 		if ($sourceHash -ne $installedHash)
 		{
 			Write-Log "updating networkdiscovery.dll"
-			& $wcli service stop | Out-Null
+			Invoke-Quiet $wcli service stop | Out-Null
 			Start-Sleep -Seconds 2
 			Copy-Item -Force $plugin $installedPlugin
 			$state.PluginHash = $sourceHash
@@ -196,17 +221,17 @@ try
 			Write-Log "importing veyon-config.json"
 			$localConfig = Join-Path $DataDir "veyon-config.json"
 			Copy-Item -Force $config $localConfig
-			& $wcli config import $localConfig | Out-Null
-			if ($LASTEXITCODE -ne 0)
+			$exitCode = Invoke-Quiet $wcli config import $localConfig
+			if ($exitCode -ne 0)
 			{
-				Write-Log "ERROR: configuration import failed ($LASTEXITCODE)"
+				Write-Log "ERROR: configuration import failed ($exitCode)"
 			}
 			else
 			{
 				# per-computer settings which must survive a shared configuration
 				if ($settings.Location)
 				{
-					& $wcli config set NetworkDiscovery/Location $settings.Location | Out-Null
+					Invoke-Quiet $wcli config set NetworkDiscovery/Location $settings.Location | Out-Null
 				}
 				$state.ConfigHash = $configHash
 				$restartService = $true
@@ -228,9 +253,9 @@ try
 				$localKey = Join-Path $DataDir $keyFile.Name
 				Copy-Item -Force $keyFile.FullName $localKey
 				# an existing key with this name must be removed first
-				& $wcli authkeys delete "$keyName/public" 2>&1 | Out-Null
-				& $wcli authkeys import "$keyName/public" $localKey | Out-Null
-				if ($LASTEXITCODE -ne 0)
+				Invoke-Quiet $wcli authkeys delete "$keyName/public" | Out-Null
+				$exitCode = Invoke-Quiet $wcli authkeys import "$keyName/public" $localKey
+				if ($exitCode -ne 0)
 				{
 					Write-Log "ERROR: importing public key $keyName failed ($LASTEXITCODE)"
 				}
@@ -245,9 +270,9 @@ try
 
 	if ($restartService)
 	{
-		& $wcli service stop | Out-Null
+		Invoke-Quiet $wcli service stop | Out-Null
 		Start-Sleep -Seconds 2
-		& $wcli service start | Out-Null
+		Invoke-Quiet $wcli service start | Out-Null
 		Write-Log "Veyon Service restarted"
 	}
 
@@ -257,6 +282,6 @@ finally
 {
 	if ($mappedShare)
 	{
-		& net.exe use $mappedShare /delete /y 2>&1 | Out-Null
+		Invoke-Quiet net.exe use $mappedShare /delete /y | Out-Null
 	}
 }
