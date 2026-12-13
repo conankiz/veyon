@@ -8,6 +8,40 @@
 [![license](https://img.shields.io/badge/license-GPLv2-green.svg)](LICENSE)
 
 
+## Bản tùy biến cho phòng máy (fork conankiz/veyon)
+
+Repo này là bản fork riêng của Veyon 4.11.7, tùy biến cho một phòng máy Windows (khoảng 50 máy học viên +
+1 máy giáo viên). Các tính năng thêm vào đều là **plugin** chạy được trên bản cài chính thức 4.11.7, nên
+không phải build lại cả Veyon.
+
+| Tính năng | Mô tả | Ở đâu |
+|---|---|---|
+| Tự phát hiện máy học viên | Máy học viên tự hiện trên Veyon Master, không cần IP tĩnh hay thêm tay (hợp với DHCP). Máy giáo viên gửi broadcast UDP 11500, máy học viên trả lời, có xác thực HMAC bằng mật khẩu chung | [`plugins/networkdiscovery`](plugins/networkdiscovery/README.md) |
+| Share riêng một cửa sổ | Menu nút **Demo** có thêm **Select window...**: học viên chỉ thấy vùng của cửa sổ đã chọn, và vùng này tự đi theo khi cửa sổ di chuyển hay đổi kích thước. Khi cửa sổ bị thu nhỏ, bị đóng hoặc bị cửa sổ khác đè lên, học viên thấy màn hình "The demo is paused" | [`plugins/demo`](plugins/demo) (`DemoWindowList`) |
+| Share riêng một màn hình | Có sẵn trong Veyon: mũi tên ở nút Demo → chọn màn hình | — |
+| Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
+| Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
+
+### Cài đặt và cập nhật
+
+Xem hướng dẫn chi tiết (tiếng Việt) ở [`tools/windows/HUONG-DAN.md`](tools/windows/HUONG-DAN.md). Tóm tắt:
+
+1. Máy giáo viên: cài Veyon 4.11.7 chính thức, tạo thư mục chia sẻ `C:\VeyonUpdate`, rồi chép vào đó bộ cài,
+   `networkdiscovery.dll`, `demo.dll`, `Sync-Veyon.ps1`, `veyon-config.json` và `giaovien_public_key.pem`.
+2. Mỗi máy học viên (lúc đang xả băng): chạy `CaiDat-MayHocVien.bat` bằng **Run as administrator**, một lần duy nhất.
+3. Những lần sau, chỉ cần chép file mới vào `C:\VeyonUpdate`. Các máy tự cập nhật lúc khởi động hoặc trong vòng 30 phút.
+
+### Build
+
+Workflow [`build-windows-plugin.yml`](.github/workflows/build-windows-plugin.yml) dùng MSYS2 MinGW64 để build
+`networkdiscovery.dll` và `demo.dll` cho đúng bản Veyon 4.11.7 chính thức, rồi kiểm tra trên Windows: bản
+chính thức nạp được plugin, các script tự cập nhật và Shadow Defender chạy đúng, danh sách cửa sổ đúng. Tải
+gói `veyon-plugins-4.11.7-win64` ở trang Actions của từng lần build. Plugin chỉ chạy với đúng phiên bản Veyon
+đã dùng để build: khi nâng Veyon lên bản mới phải build lại (sửa `VEYON_VERSION` trong workflow).
+
+Các tính năng trên được làm thêm, không phải của dự án Veyon gốc. Phần bên dưới là README gốc của Veyon.
+
+
 ## What is Veyon?
 
 Veyon is a free and open source software for monitoring and controlling
