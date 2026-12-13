@@ -19,7 +19,8 @@ thư mục chia sẻ, mọi máy sẽ tự cập nhật khi khởi động hoặ
 1. Trên máy giáo viên, tạo thư mục, ví dụ `C:\VeyonUpdate`, rồi chia sẻ với tên `VeyonUpdate`, quyền **Read**.
 2. Chép vào đó:
    - `veyon-4.11.7.0-win64-setup.exe` (bộ cài chính thức, tải từ https://github.com/veyon/veyon/releases)
-   - `networkdiscovery.dll` (tải từ mục Releases hoặc Actions của repo này)
+   - `networkdiscovery.dll` và `demo.dll` (tải gói `veyon-plugins-4.11.7-win64` ở mục Actions của repo này)
+   - `Sync-Veyon.ps1`: để các máy tự lấy bản script mới
    - `veyon-config.json`: cấu hình xong trên máy giáo viên trong Veyon Configurator rồi xuất ra
      (`veyon-cli config export C:\VeyonUpdate\veyon-config.json`). Trong cấu hình nên đặt:
      - *General → Network object directory*: **Automatic discovery**
