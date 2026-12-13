@@ -1,0 +1,124 @@
+name: "Windows: NetworkDiscovery plugin"
+
+# Builds networkdiscovery.dll for the official Veyon Windows release (same version, MinGW-w64,
+# msvcrt) and checks that the official installation loads it. On tags the DLL and the deployment
+# scripts are attached to the GitHub release.
+on:
+  push:
+    branches: [ "main", "feature/**" ]
+    tags: [ "v*.*.*", "nd-*" ]
+    paths:
+      - "plugins/networkdiscovery/**"
+      - "tools/windows/**"
+      - ".github/workflows/build-windows-plugin.yml"
+  pull_request:
+    paths:
+      - "plugins/networkdiscovery/**"
+      - "tools/windows/**"
+      - ".github/workflows/build-windows-plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # official release the plugin is built for; plugins are only loaded by exactly this version
+  VEYON_VERSION: "4.11.7"
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        shell: bash
+        run: git submodule update --init --depth 1 3rdparty/libvncserver
+      # MINGW64 uses msvcrt like the official build
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          cache: true
+          install: >-
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-qt6-base
+            mingw-w64-x86_64-qt6-5compat
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-lzo2
+            mingw-w64-x86_64-libjpeg-turbo
+            mingw-w64-x86_64-libpng
+            mingw-w64-x86_64-zlib
+            git
+      # QCA (headers and import library for veyon-core) is no longer packaged for MINGW64
+      - name: QCA
+        run: |
+          git clone --depth 1 --branch v2.3.10 https://github.com/KDE/qca.git /tmp/qca
+          cmake -S /tmp/qca -B /tmp/qca/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_QT6=ON \
+            -DBUILD_TESTS=OFF -DBUILD_TOOLS=OFF -DBUILD_PLUGINS=none -DCMAKE_INSTALL_PREFIX=/mingw64
+          ninja -C /tmp/qca/build install
+      # only veyon-core and the plugin are needed: the plugin is loaded by the official build
+      - name: Configure
+        run: |
+          # MSYS2's Qt defines _WIN32_WINNT itself: the redefinition must not fail the build
+          sed -i 's/"-Wall;-Werror"/"-Wall"/' cmake/modules/SetDefaultTargetProperties.cmake
+          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)|' CMakeLists.txt
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON -DWITH_CORE_ONLY=ON \
+            -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
+      - name: Build
+        run: |
+          ninja -C build networkdiscovery
+          strip build/plugins/networkdiscovery/networkdiscovery.dll
+          mkdir -p dist
+          cp build/plugins/networkdiscovery/networkdiscovery.dll dist/
+          cp tools/windows/* dist/
+          objdump -p dist/networkdiscovery.dll | grep "DLL Name"
+      # install the official release silently and check that it loads the plugin
+      - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/veyon/veyon/releases/download/v$env:VEYON_VERSION/veyon-$env:VEYON_VERSION.0-win64-setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile veyon-setup.exe
+          Start-Process -FilePath .\veyon-setup.exe -ArgumentList "/S","/D=C:\Veyon" -Wait
+          # roll out the plugin and a configuration through the auto-update scripts, as on a classroom computer
+          New-Item -ItemType Directory -Force C:\VeyonUpdate | Out-Null
+          Copy-Item dist\networkdiscovery.dll C:\VeyonUpdate\
+          & C:\Veyon\veyon-cli.exe config export C:\VeyonUpdate\veyon-config.json
+          # public key as exported on the teacher computer
+          & C:\Veyon\veyon-cli.exe authkeys create giaovien
+          & C:\Veyon\veyon-cli.exe authkeys export giaovien/public C:\VeyonUpdate\giaovien_public_key.pem
+          & C:\Veyon\veyon-cli.exe authkeys delete giaovien/private
+          & C:\Veyon\veyon-cli.exe authkeys delete giaovien/public
+          & .\tools\windows\Install-VeyonAutoUpdate.ps1 -Source C:\VeyonUpdate -Location "Phong Test"
+          if (-not (Test-Path C:\Veyon\plugins\networkdiscovery.dll)) { throw "auto-update did not install the plugin" }
+          $plugins = & C:\Veyon\veyon-cli.exe plugin list 2>&1 | Out-String
+          Write-Output $plugins
+          if ($plugins -notmatch "NetworkDiscovery") { throw "official Veyon did not load the plugin" }
+          $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
+          if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
+          if ($config -notmatch "NetworkDiscovery/Location=Phong Test") { throw "per-computer location not applied" }
+          $keys = & C:\Veyon\veyon-cli.exe authkeys list 2>&1 | Out-String
+          Write-Output $keys
+          if ($keys -notmatch "giaovien/public") { throw "public key not imported" }
+          # a second run changes nothing
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1
+          $log = Get-Content C:\ProgramData\VeyonUpdate\sync.log
+          Write-Output $log
+          if (($log | Select-String "updating networkdiscovery.dll").Count -ne 1) { throw "plugin was copied more than once" }
+          Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: networkdiscovery-veyon-${{ env.VEYON_VERSION }}-win64
+          path: dist/
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

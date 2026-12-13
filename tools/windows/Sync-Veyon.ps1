@@ -1,0 +1,287 @@
+<#
+.SYNOPSIS
+    Keeps Veyon on this computer in sync with a shared update folder.
+
+.DESCRIPTION
+    Run by the scheduled task "Veyon Auto Update" (as SYSTEM, at startup and periodically).
+    The update folder may contain:
+
+      veyon-<version>-win64-setup.exe   Veyon installer; installed silently if newer than the installed version
+      networkdiscovery.dll              plugin; copied into the plugins folder when it differs
+      veyon-config.json                 exported configuration; imported when it changed
+      <name>_public_key.pem             public key of the teacher computer; imported on student computers
+
+    Only what changed is applied, and the Veyon Service is restarted once if needed.
+    Everything is logged to C:\ProgramData\VeyonUpdate\sync.log.
+#>
+param(
+	[string]$Source,
+	[string]$Role
+)
+
+$ErrorActionPreference = "Stop"
+
+$DataDir = Join-Path $env:ProgramData "VeyonUpdate"
+$SettingsFile = Join-Path $DataDir "settings.json"
+$StateFile = Join-Path $DataDir "state.json"
+$LogFile = Join-Path $DataDir "sync.log"
+
+New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+
+# runs a native program, ignoring its error output: with $ErrorActionPreference = "Stop", Windows PowerShell
+# turns redirected stderr lines into terminating errors
+function Invoke-Quiet
+{
+	$previous = $ErrorActionPreference
+	$ErrorActionPreference = "Continue"
+	try
+	{
+		$program, $arguments = $args
+		& $program @arguments 2>&1 | Out-Null
+		return $LASTEXITCODE
+	}
+	finally
+	{
+		$ErrorActionPreference = $previous
+	}
+}
+
+function Write-Log([string]$Message)
+{
+	$line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Message
+	Add-Content -Path $LogFile -Value $line -Encoding UTF8
+	Write-Output $line
+}
+
+# log unexpected errors instead of failing silently in the scheduled task
+trap
+{
+	Write-Log "ERROR: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+	exit 1
+}
+
+# keep the log small
+if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt 1MB)
+{
+	Move-Item -Force $LogFile "$LogFile.old"
+}
+
+$settings = @{}
+if (Test-Path $SettingsFile)
+{
+	$json = Get-Content $SettingsFile -Raw | ConvertFrom-Json
+	$json.PSObject.Properties | ForEach-Object { $settings[$_.Name] = $_.Value }
+}
+if ($Source) { $settings.Source = $Source }
+if ($Role) { $settings.Role = $Role }
+
+if (-not $settings.Source)
+{
+	Write-Log "ERROR: no update folder configured"
+	exit 1
+}
+
+$state = @{}
+if (Test-Path $StateFile)
+{
+	$json = Get-Content $StateFile -Raw | ConvertFrom-Json
+	$json.PSObject.Properties | ForEach-Object { $state[$_.Name] = $_.Value }
+}
+
+function Save-State
+{
+	$state | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8
+}
+
+# connect to the share with stored credentials (needed in workgroups, where SYSTEM has no network identity)
+$mappedShare = $null
+if ($settings.ShareUser -and $settings.SharePassword -and $settings.Source.StartsWith("\\"))
+{
+	try
+	{
+		Add-Type -AssemblyName System.Security
+		$protected = [Convert]::FromBase64String($settings.SharePassword)
+		$plain = [Text.Encoding]::UTF8.GetString(
+			[Security.Cryptography.ProtectedData]::Unprotect($protected, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine))
+		$shareRoot = ($settings.Source -split '\\' | Where-Object { $_ } | Select-Object -First 2) -join '\'
+		$mappedShare = "\\$shareRoot"
+		Invoke-Quiet net.exe use $mappedShare /user:$($settings.ShareUser) $plain /persistent:no | Out-Null
+	}
+	catch
+	{
+		Write-Log "WARNING: could not connect to share: $($_.Exception.Message)"
+	}
+}
+
+try
+{
+	if (-not (Test-Path $settings.Source))
+	{
+		Write-Log "update folder $($settings.Source) not reachable, trying again later"
+		exit 0
+	}
+
+	function Get-VeyonDir
+	{
+		$appPath = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\veyon-master.exe" -ErrorAction SilentlyContinue
+		if ($appPath -and $appPath.'(default)') { return Split-Path $appPath.'(default)' }
+		$uninstall = Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Veyon" -ErrorAction SilentlyContinue
+		if ($uninstall -and $uninstall.UninstallString) { return Split-Path ($uninstall.UninstallString.Trim('"')) }
+		$default = Join-Path $env:ProgramFiles "Veyon"
+		if (Test-Path (Join-Path $default "veyon-service.exe")) { return $default }
+		return $null
+	}
+
+	function Get-InstalledVersion([string]$VeyonDir)
+	{
+		if (-not $VeyonDir) { return [version]"0.0" }
+		$core = Join-Path $VeyonDir "veyon-core.dll"
+		if (-not (Test-Path $core)) { return [version]"0.0" }
+		return [version]((Get-Item $core).VersionInfo.ProductVersion -replace '[^0-9.].*$', '')
+	}
+
+	function Get-FileHashString([string]$Path)
+	{
+		return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash
+	}
+
+	$veyonDir = Get-VeyonDir
+	$installedVersion = Get-InstalledVersion $veyonDir
+	$restartService = $false
+
+	# 1. Veyon itself
+	$installer = Get-ChildItem -Path $settings.Source -Filter "veyon-*-win64-setup.exe" -ErrorAction SilentlyContinue |
+		ForEach-Object {
+			if ($_.Name -match '^veyon-(\d+\.\d+\.\d+(\.\d+)?)-win64-setup\.exe$') {
+				[pscustomobject]@{ File = $_; Version = [version]$Matches[1] }
+			}
+		} | Sort-Object Version -Descending | Select-Object -First 1
+
+	if ($installer -and $installer.Version -gt $installedVersion)
+	{
+		Write-Log "installing Veyon $($installer.Version) (installed: $installedVersion)"
+		$localInstaller = Join-Path $env:TEMP $installer.File.Name
+		Copy-Item -Force $installer.File.FullName $localInstaller
+
+		$arguments = @("/S")
+		if ($settings.Role -ne "Teacher") { $arguments += "/NoMaster" }
+		$process = Start-Process -FilePath $localInstaller -ArgumentList $arguments -Wait -PassThru
+		Remove-Item -Force $localInstaller -ErrorAction SilentlyContinue
+
+		if ($process.ExitCode -ne 0)
+		{
+			Write-Log "ERROR: installer failed with exit code $($process.ExitCode)"
+			exit 1
+		}
+
+		$veyonDir = Get-VeyonDir
+		$installedVersion = Get-InstalledVersion $veyonDir
+		Write-Log "Veyon $installedVersion installed"
+
+		# the installer resets the plugin folder and starts the service again: re-apply everything
+		$state.Remove("PluginHash")
+		$state.Remove("ConfigHash")
+		$restartService = $true
+	}
+
+	if (-not $veyonDir)
+	{
+		Write-Log "Veyon is not installed and no installer found in update folder"
+		exit 0
+	}
+
+	$wcli = Join-Path $veyonDir "veyon-wcli.exe"
+
+	# 2. plugin
+	$plugin = Join-Path $settings.Source "networkdiscovery.dll"
+	if (Test-Path $plugin)
+	{
+		$installedPlugin = Join-Path $veyonDir "plugins\networkdiscovery.dll"
+		$sourceHash = Get-FileHashString $plugin
+		$installedHash = if (Test-Path $installedPlugin) { Get-FileHashString $installedPlugin } else { "" }
+
+		if ($sourceHash -ne $installedHash)
+		{
+			Write-Log "updating networkdiscovery.dll"
+			Invoke-Quiet $wcli service stop | Out-Null
+			Start-Sleep -Seconds 2
+			Copy-Item -Force $plugin $installedPlugin
+			$state.PluginHash = $sourceHash
+			$restartService = $true
+		}
+	}
+
+	# 3. configuration
+	$config = Join-Path $settings.Source "veyon-config.json"
+	if (Test-Path $config)
+	{
+		$configHash = Get-FileHashString $config
+		if ($state.ConfigHash -ne $configHash)
+		{
+			Write-Log "importing veyon-config.json"
+			$localConfig = Join-Path $DataDir "veyon-config.json"
+			Copy-Item -Force $config $localConfig
+			$exitCode = Invoke-Quiet $wcli config import $localConfig
+			if ($exitCode -ne 0)
+			{
+				Write-Log "ERROR: configuration import failed ($exitCode)"
+			}
+			else
+			{
+				# per-computer settings which must survive a shared configuration
+				if ($settings.Location)
+				{
+					Invoke-Quiet $wcli config set NetworkDiscovery/Location $settings.Location | Out-Null
+				}
+				$state.ConfigHash = $configHash
+				$restartService = $true
+			}
+		}
+	}
+
+	# 4. public keys of the teacher computer(s) for key file authentication, exported as <name>_public_key.pem
+	if ($settings.Role -ne "Teacher")
+	{
+		foreach ($keyFile in Get-ChildItem -Path $settings.Source -Filter "*_public_key.pem" -ErrorAction SilentlyContinue)
+		{
+			$keyName = $keyFile.Name -replace '_public_key\.pem$', ''
+			$keyHash = Get-FileHashString $keyFile.FullName
+			$stateKey = "PublicKey_$keyName"
+			if ($state[$stateKey] -ne $keyHash)
+			{
+				Write-Log "importing public key $keyName"
+				$localKey = Join-Path $DataDir $keyFile.Name
+				Copy-Item -Force $keyFile.FullName $localKey
+				# an existing key with this name must be removed first
+				Invoke-Quiet $wcli authkeys delete "$keyName/public" | Out-Null
+				$exitCode = Invoke-Quiet $wcli authkeys import "$keyName/public" $localKey
+				if ($exitCode -ne 0)
+				{
+					Write-Log "ERROR: importing public key $keyName failed ($LASTEXITCODE)"
+				}
+				else
+				{
+					$state[$stateKey] = $keyHash
+					$restartService = $true
+				}
+			}
+		}
+	}
+
+	if ($restartService)
+	{
+		Invoke-Quiet $wcli service stop | Out-Null
+		Start-Sleep -Seconds 2
+		Invoke-Quiet $wcli service start | Out-Null
+		Write-Log "Veyon Service restarted"
+	}
+
+	Save-State
+}
+finally
+{
+	if ($mappedShare)
+	{
+		Invoke-Quiet net.exe use $mappedShare /delete /y | Out-Null
+	}
+}

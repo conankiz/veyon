@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/networkdiscovery" >
+        <file>networkdiscovery.png</file>
+    </qresource>
+</RCC>
