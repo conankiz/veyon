@@ -9,6 +9,7 @@
       veyon-<version>-win64-setup.exe   Veyon installer; installed silently if newer than the installed version
       networkdiscovery.dll              plugin; copied into the plugins folder when it differs
       veyon-config.json                 exported configuration; imported when it changed
+      <name>_public_key.pem             public key of the teacher computer; imported on student computers
 
     Only what changed is applied, and the Veyon Service is restarted once if needed.
     Everything is logged to C:\ProgramData\VeyonUpdate\sync.log.
@@ -209,6 +210,35 @@ try
 				}
 				$state.ConfigHash = $configHash
 				$restartService = $true
+			}
+		}
+	}
+
+	# 4. public keys of the teacher computer(s) for key file authentication, exported as <name>_public_key.pem
+	if ($settings.Role -ne "Teacher")
+	{
+		foreach ($keyFile in Get-ChildItem -Path $settings.Source -Filter "*_public_key.pem" -ErrorAction SilentlyContinue)
+		{
+			$keyName = $keyFile.Name -replace '_public_key\.pem$', ''
+			$keyHash = Get-FileHashString $keyFile.FullName
+			$stateKey = "PublicKey_$keyName"
+			if ($state[$stateKey] -ne $keyHash)
+			{
+				Write-Log "importing public key $keyName"
+				$localKey = Join-Path $DataDir $keyFile.Name
+				Copy-Item -Force $keyFile.FullName $localKey
+				# an existing key with this name must be removed first
+				& $wcli authkeys delete "$keyName/public" 2>&1 | Out-Null
+				& $wcli authkeys import "$keyName/public" $localKey | Out-Null
+				if ($LASTEXITCODE -ne 0)
+				{
+					Write-Log "ERROR: importing public key $keyName failed ($LASTEXITCODE)"
+				}
+				else
+				{
+					$state[$stateKey] = $keyHash
+					$restartService = $true
+				}
 			}
 		}
 	}

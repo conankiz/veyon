@@ -91,6 +91,11 @@ jobs:
           New-Item -ItemType Directory -Force C:\VeyonUpdate | Out-Null
           Copy-Item dist\networkdiscovery.dll C:\VeyonUpdate\
           & C:\Veyon\veyon-cli.exe config export C:\VeyonUpdate\veyon-config.json
+          # public key as exported on the teacher computer
+          & C:\Veyon\veyon-cli.exe authkeys create giaovien
+          & C:\Veyon\veyon-cli.exe authkeys export giaovien/public C:\VeyonUpdate\giaovien_public_key.pem
+          & C:\Veyon\veyon-cli.exe authkeys delete giaovien/private
+          & C:\Veyon\veyon-cli.exe authkeys delete giaovien/public
           & .\tools\windows\Install-VeyonAutoUpdate.ps1 -Source C:\VeyonUpdate -Location "Phong Test"
           if (-not (Test-Path C:\Veyon\plugins\networkdiscovery.dll)) { throw "auto-update did not install the plugin" }
           $plugins = & C:\Veyon\veyon-cli.exe plugin list 2>&1 | Out-String
@@ -99,6 +104,9 @@ jobs:
           $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
           if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
           if ($config -notmatch "NetworkDiscovery/Location=Phong Test") { throw "per-computer location not applied" }
+          $keys = & C:\Veyon\veyon-cli.exe authkeys list 2>&1 | Out-String
+          Write-Output $keys
+          if ($keys -notmatch "giaovien/public") { throw "public key not imported" }
           # a second run changes nothing
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1
           $log = Get-Content C:\ProgramData\VeyonUpdate\sync.log
