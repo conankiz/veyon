@@ -10,6 +10,7 @@ build_veyon_plugin(demo
 	DemoServerConnection.cpp
 	DemoServerProtocol.cpp
 	DemoClient.cpp
+	DemoWindowList.cpp
 	DemoFeaturePlugin.h
 	DemoConfiguration.h
 	DemoConfigurationPage.h
@@ -17,5 +18,10 @@ build_veyon_plugin(demo
 	DemoServerConnection.h
 	DemoServerProtocol.h
 	DemoClient.h
+	DemoWindowList.h
 	demo.qrc
 	)
+
+if(WIN32)
+	target_link_libraries(demo PRIVATE dwmapi)
+endif()

@@ -58,6 +58,18 @@ DemoClient::~DemoClient()
 
 
 
+void DemoClient::setViewport(QRect viewport)
+{
+	if (m_vncView)
+	{
+		m_vncView->setViewport(viewport);
+		resizeToplevelWidget();
+		m_vncView->update();
+	}
+}
+
+
+
 bool DemoClient::eventFilter(QObject* watched, QEvent* event)
 {
 	if (watched == m_toplevel && event->type() == QEvent::Resize)

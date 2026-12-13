@@ -55,7 +55,7 @@ Với domain, cũng có thể đặt `CaiDat-MayHocVien.bat` làm Startup Script
 
 | Muốn cập nhật | Làm gì |
 |---|---|
-| Plugin (tính năng mới) | Chép `networkdiscovery.dll` mới đè vào thư mục chia sẻ |
+| Plugin (tính năng mới) | Chép `networkdiscovery.dll` / `demo.dll` mới đè vào thư mục chia sẻ |
 | Cấu hình | Xuất lại `veyon-config.json` vào thư mục chia sẻ |
 | Script tự cập nhật | Chép `Sync-Veyon.ps1` mới vào thư mục chia sẻ: các máy tự thay và chạy bản mới |
 | Phiên bản Veyon | Chép bộ cài mới vào, **kèm** `networkdiscovery.dll` build cho đúng phiên bản đó |
@@ -65,6 +65,22 @@ Các máy tự cập nhật khi khởi động lại hoặc trong vòng 30 phút
 **Lưu ý:** plugin chỉ chạy với đúng phiên bản Veyon nó được build. Khi nâng Veyon lên phiên bản mới,
 phải build lại plugin (sửa `VEYON_VERSION` trong `.github/workflows/build-windows-plugin.yml` và
 cập nhật code lên phiên bản tương ứng).
+
+## Share riêng một cửa sổ (Demo)
+
+Bản `demo.dll` trong gói này thêm vào menu của nút **Demo** (mũi tên nhỏ cạnh nút) mục **Select window...**:
+
+1. Chép `demo.dll` vào thư mục chia sẻ `C:\VeyonUpdate` (cùng chỗ với `networkdiscovery.dll`). Các máy tự cập nhật
+   như plugin khác. Trên máy giáo viên, **tắt và mở lại Veyon Master** sau khi cập nhật để nạp bản mới.
+2. Trong Veyon Master: mũi tên ở nút Demo → **Select window...** → chọn cửa sổ (ví dụ PowerPoint, trình duyệt).
+   Menu sẽ hiện "Window: <tên cửa sổ>".
+3. Bấm Demo như bình thường. Học viên chỉ thấy vùng của cửa sổ đó; di chuyển hay đổi kích thước cửa sổ thì
+   màn hình học viên tự đi theo.
+4. Muốn share lại cả màn hình: chọn **All screens** (hoặc một màn hình) trong cùng menu.
+
+Lưu ý: Veyon chụp màn hình rồi cắt theo vùng cửa sổ, nên cửa sổ khác kéo đè lên trên thì học viên cũng thấy.
+Thu nhỏ cửa sổ xuống taskbar thì học viên giữ nguyên vùng cũ (thấy phần màn hình phía sau).
+Cả máy giáo viên và máy học viên đều phải có `demo.dll` mới.
 
 ## Xả băng / đóng băng Shadow Defender cho cả phòng
 

@@ -16,6 +16,8 @@ public:
 	DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent = nullptr);
 	~DemoClient() override;
 
+	void setViewport(QRect viewport);
+
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 

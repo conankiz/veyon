@@ -5,6 +5,7 @@
 
 #include <QGuiApplication>
 #include <QMutex>
+#include <QTimer>
 
 #include "ConfigurationPagePluginInterface.h"
 #include "DemoConfiguration.h"
@@ -102,6 +103,7 @@ public:
 private:
 	static constexpr auto ScreenSelectionNone = 0;
 	static constexpr auto DemoServerControlInterval = 1000;
+	static constexpr auto WindowTrackingInterval = 300;
 
 	void addScreen(QScreen* screen);
 	void removeScreen(QScreen* screen);
@@ -109,6 +111,13 @@ private:
 	void updateFeatures();
 
 	QRect viewportFromScreenSelection() const;
+
+	static bool isWindowSharingSupported();
+	bool selectWindow(VeyonMasterInterface& master);
+	QRect sharedWindowViewport() const;
+	void startWindowTracking(Feature::Uid demoClientFeatureUid, const ComputerControlInterfaceList& computerControlInterfaces);
+	void stopWindowTracking(const ComputerControlInterfaceList& computerControlInterfaces);
+	void trackSharedWindow();
 
 	void setDemoServerActive(bool active);
 	void controlDemoServer();
@@ -119,7 +128,8 @@ private:
 		StartDemoServer,
 		StopDemoServer,
 		StartDemoClient,
-		StopDemoClient
+		StopDemoClient,
+		UpdateViewport
 	};
 
 	const Feature m_demoFeature;
@@ -136,6 +146,15 @@ private:
 	FeatureList m_screenSelectionFeatures{};
 	int m_screenSelection{ScreenSelectionNone};
 	QList<QScreen*> m_screens{QGuiApplication::screens()};
+
+	// sharing a single window instead of screens: the demo clients follow its position and size
+	const Feature::Uid m_windowSelectionFeatureUid{"5b0c8a1e-6f3d-4c7a-9e21-d4f8b3a6c915"};
+	quintptr m_sharedWindow{0};
+	QString m_sharedWindowTitle{};
+	QTimer m_windowTrackingTimer{this};
+	QRect m_trackedViewport{};
+	Feature::Uid m_trackedDemoClientFeatureUid{};
+	ComputerControlInterfaceList m_trackedDemoClients{};
 
 	Token m_demoAccessToken;
 
