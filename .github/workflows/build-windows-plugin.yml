@@ -77,7 +77,7 @@ jobs:
           strip build/plugins/networkdiscovery/networkdiscovery.dll
           mkdir -p dist
           cp build/plugins/networkdiscovery/networkdiscovery.dll dist/
-          cp tools/windows/*.ps1 tools/windows/*.md dist/ 2>/dev/null || true
+          cp tools/windows/* dist/
           objdump -p dist/networkdiscovery.dll | grep "DLL Name"
       # install the official release silently and check that it loads the plugin
       - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
