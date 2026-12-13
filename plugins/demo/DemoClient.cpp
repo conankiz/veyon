@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QLabel>
 
 #include "DemoClient.h"
 #include "LockWidget.h"
@@ -70,11 +71,43 @@ void DemoClient::setViewport(QRect viewport)
 
 
 
+void DemoClient::setHidden(bool hidden)
+{
+	if (m_toplevel == nullptr)
+	{
+		return;
+	}
+
+	if (hidden && m_hiddenOverlay == nullptr)
+	{
+		m_hiddenOverlay = new QLabel(tr("The demo is paused"), m_toplevel);
+		m_hiddenOverlay->setAlignment(Qt::AlignCenter);
+		m_hiddenOverlay->setAutoFillBackground(true);
+		m_hiddenOverlay->setStyleSheet(QStringLiteral("QLabel { background-color: black; color: #c0c0c0; font-size: 24pt; }"));
+	}
+
+	if (m_hiddenOverlay)
+	{
+		m_hiddenOverlay->setGeometry(m_toplevel->rect());
+		m_hiddenOverlay->setVisible(hidden);
+		if (hidden)
+		{
+			m_hiddenOverlay->raise();
+		}
+	}
+}
+
+
+
 bool DemoClient::eventFilter(QObject* watched, QEvent* event)
 {
 	if (watched == m_toplevel && event->type() == QEvent::Resize)
 	{
 		m_vncView->setFixedSize(m_toplevel->size());
+		if (m_hiddenOverlay)
+		{
+			m_hiddenOverlay->setGeometry(m_toplevel->rect());
+		}
 		return true;
 	}
 

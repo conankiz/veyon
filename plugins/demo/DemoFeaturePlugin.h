@@ -35,7 +35,8 @@ public:
 		ViewportY,
 		ViewportWidth,
 		ViewportHeight,
-		VncServerPortOffset
+		VncServerPortOffset,
+		ViewportHidden
 	};
 	Q_ENUM(Argument)
 
@@ -103,7 +104,7 @@ public:
 private:
 	static constexpr auto ScreenSelectionNone = 0;
 	static constexpr auto DemoServerControlInterval = 1000;
-	static constexpr auto WindowTrackingInterval = 300;
+	static constexpr auto WindowTrackingInterval = 200;
 
 	void addScreen(QScreen* screen);
 	void removeScreen(QScreen* screen);
@@ -153,6 +154,7 @@ private:
 	QString m_sharedWindowTitle{};
 	QTimer m_windowTrackingTimer{this};
 	QRect m_trackedViewport{};
+	bool m_trackedWindowHidden{false};
 	Feature::Uid m_trackedDemoClientFeatureUid{};
 	ComputerControlInterfaceList m_trackedDemoClients{};
 

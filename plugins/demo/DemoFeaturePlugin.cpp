@@ -477,6 +477,7 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 			if (m_demoClient)
 			{
 				m_demoClient->setViewport(message.argument(Argument::Viewport).toRect());
+				m_demoClient->setHidden(message.argument(Argument::ViewportHidden).toBool());
 			}
 			return true;
 
@@ -733,7 +734,9 @@ void DemoFeaturePlugin::startWindowTracking(Feature::Uid demoClientFeatureUid,
 	}
 
 	m_trackedViewport = sharedWindowViewport();
+	m_trackedWindowHidden = false;
 	m_windowTrackingTimer.start(WindowTrackingInterval);
+	trackSharedWindow();
 }
 
 
@@ -762,17 +765,23 @@ void DemoFeaturePlugin::trackSharedWindow()
 		return;
 	}
 
-	// keep the last area while the window is minimized or closed
+	// while the window is minimized, closed or covered by another window, the users would see other
+	// content in its area: hide the demo then, keeping the last area
 	const auto viewport = sharedWindowViewport();
-	if (viewport.isEmpty() || viewport == m_trackedViewport)
+	const auto hidden = viewport.isEmpty() || DemoWindowList::isCovered(m_sharedWindow);
+	const auto newViewport = viewport.isEmpty() ? m_trackedViewport : viewport;
+
+	if (newViewport == m_trackedViewport && hidden == m_trackedWindowHidden)
 	{
 		return;
 	}
 
-	m_trackedViewport = viewport;
+	m_trackedViewport = newViewport;
+	m_trackedWindowHidden = hidden;
 
 	sendFeatureMessage(FeatureMessage{m_trackedDemoClientFeatureUid, FeatureCommand::UpdateViewport}
-						   .addArgument(Argument::Viewport, viewport),
+						   .addArgument(Argument::Viewport, m_trackedViewport)
+						   .addArgument(Argument::ViewportHidden, hidden),
 					   m_trackedDemoClients);
 }
 

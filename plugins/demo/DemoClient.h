@@ -7,6 +7,7 @@
 
 #include "ComputerControlInterface.h"
 
+class QLabel;
 class VncViewWidget;
 
 class DemoClient : public QObject
@@ -17,6 +18,7 @@ public:
 	~DemoClient() override;
 
 	void setViewport(QRect viewport);
+	void setHidden(bool hidden);
 
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
@@ -29,4 +31,5 @@ private:
 
 	ComputerControlInterface::Pointer m_computerControlInterface;
 	VncViewWidget* m_vncView{nullptr};
+	QLabel* m_hiddenOverlay{nullptr};
 };

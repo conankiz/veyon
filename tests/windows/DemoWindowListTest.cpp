@@ -101,6 +101,64 @@ int main()
 	CHECK(clipped.left == 0);
 	CHECK(clipped.right < 500);
 
+	// covered by a window of another process
+	SetWindowPos(hwnd, HWND_TOP, desktop.left + 200, desktop.top + 150, 500, 350, 0);
+	pump();
+	std::printf("covered at top: %d\n", DemoWindowList::isCovered(handle) ? 1 : 0);
+	CHECK(DemoWindowList::isCovered(handle) == false);
+
+	STARTUPINFOW startupInfo{};
+	startupInfo.cb = sizeof(startupInfo);
+	PROCESS_INFORMATION processInfo{};
+	wchar_t commandLine[] = L"notepad.exe";
+	if (CreateProcessW(nullptr, commandLine, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startupInfo, &processInfo))
+	{
+		WaitForInputIdle(processInfo.hProcess, 10000);
+		HWND notepad = nullptr;
+		for (int attempt = 0; attempt < 50 && notepad == nullptr; ++attempt)
+		{
+			pump();
+			for (const auto& window : DemoWindowList::windows())
+			{
+				if (window.processId == processInfo.dwProcessId)
+				{
+					notepad = reinterpret_cast<HWND>(window.handle);
+				}
+			}
+		}
+		// Windows 11 starts notepad through a separate packaged process
+		if (notepad == nullptr)
+		{
+			for (const auto& window : DemoWindowList::windows())
+			{
+				if (window.title.find(L"Notepad") != std::wstring::npos)
+				{
+					notepad = reinterpret_cast<HWND>(window.handle);
+				}
+			}
+		}
+		CHECK(notepad != nullptr);
+		if (notepad)
+		{
+			SetWindowPos(notepad, HWND_TOP, desktop.left + 300, desktop.top + 200, 300, 200, 0);
+			pump();
+			CHECK(DemoWindowList::isCovered(handle));
+			// next to it: not covered anymore
+			SetWindowPos(notepad, HWND_TOP, desktop.left + 750, desktop.top + 150, 200, 200, 0);
+			pump();
+			CHECK(DemoWindowList::isCovered(handle) == false);
+			PostMessageW(notepad, WM_CLOSE, 0, 0);
+		}
+		TerminateProcess(processInfo.hProcess, 0);
+		CloseHandle(processInfo.hThread);
+		CloseHandle(processInfo.hProcess);
+	}
+	else
+	{
+		std::printf("could not start notepad\n");
+		++failures;
+	}
+
 	// minimized: no area, restore() brings it back
 	ShowWindow(hwnd, SW_MINIMIZE);
 	pump();
