@@ -171,7 +171,7 @@ try
 		$action = $words[0]
 		if ($action -notin @("exit", "enter"))
 		{
-			Write-Log "WARNING: ShadowDefender.txt: unknown command '$($words[0])' (use exit or enter)"
+			Write-Log "WARNING: ShadowDefender.txt: unknown command '$($words[0])' (use exit or enter)" | Out-Host
 			return $null
 		}
 		$drives = @($words | Select-Object -Skip 1 | ForEach-Object { $_.TrimEnd(':').ToUpper() } |
@@ -182,12 +182,13 @@ try
 		if ($settings.ShadowDefenderCmdTool) { $cmdTool = $settings.ShadowDefenderCmdTool }
 		if (-not (Test-Path $cmdTool))
 		{
+			Write-Log "WARNING: ShadowDefender.txt found but Shadow Defender is not installed ($cmdTool)" | Out-Host
 			return $null
 		}
 		$password = Get-ShadowDefenderPassword
 		if (-not $password)
 		{
-			Write-Log "WARNING: ShadowDefender.txt found but no Shadow Defender password configured (Install-VeyonAutoUpdate.ps1 -ShadowDefenderPassword)"
+			Write-Log "WARNING: ShadowDefender.txt found but no Shadow Defender password configured (Install-VeyonAutoUpdate.ps1 -ShadowDefenderPassword)" | Out-Host
 			return $null
 		}
 

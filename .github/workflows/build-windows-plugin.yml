@@ -127,7 +127,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $sync = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1 }
+          $sync = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1; Write-Output "--- sync.log"; Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 4; Write-Output "--- calls"; if (Test-Path C:\SDFake\calls.log) { Get-Content C:\SDFake\calls.log } }
           # fake CmdTool: records its calls, /list reports shadow mode while C:\SDFake\frozen exists,
           # /exit removes it (as after the reboot), /enter creates it
           New-Item -ItemType Directory -Force C:\SDFake | Out-Null
@@ -144,6 +144,7 @@ jobs:
           if (-not $settings.ShadowDefenderPassword -or $settings.ShadowDefenderPassword -match "sd-test-pw") { throw "password not stored encrypted" }
           $settings | Add-Member -NotePropertyName ShadowDefenderCmdTool -NotePropertyValue C:\SDFake\CmdTool.cmd
           $settings | ConvertTo-Json | Set-Content $settingsFile
+          Get-Content $settingsFile
           $calls = { if (Test-Path C:\SDFake\calls.log) { @(Get-Content C:\SDFake\calls.log) } else { @() } }
           $count = { param($pattern) @(& $calls | Where-Object { $_ -match $pattern }).Count }
 
