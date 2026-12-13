@@ -167,7 +167,7 @@ try
 		$line = Get-Content $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") } |
 			Select-Object -First 1
 		if (-not $line) { return $null }
-		$words = $line.ToLower() -split '[\s,;]+' | Where-Object { $_ }
+		$words = @($line.ToLower() -split "[\s,;]+" | Where-Object { $_ })
 		$action = $words[0]
 		if ($action -notin @("exit", "enter"))
 		{
