@@ -17,6 +17,10 @@
     .\Install-VeyonAutoUpdate.ps1 -Source \\GV-PC\VeyonUpdate -ShareUser GV-PC\veyonupdate -SharePassword "..."
 
 .EXAMPLE
+    # student computer with Shadow Defender: the password is asked for and stored encrypted
+    .\Install-VeyonAutoUpdate.ps1 -Source \\GV-PC\VeyonUpdate -ShadowDefenderPassword ask
+
+.EXAMPLE
     # teacher computer: also installs Veyon Master
     .\Install-VeyonAutoUpdate.ps1 -Source \\GV-PC\VeyonUpdate -Role Teacher
 #>
@@ -26,6 +30,9 @@ param(
 	[string]$Location = "",
 	[string]$ShareUser = "",
 	[string]$SharePassword = "",
+	# Shadow Defender password, for freezing/unfreezing through ShadowDefender.txt in the update folder;
+	# pass "ask" to be prompted for it
+	[string]$ShadowDefenderPassword = "",
 	[int]$IntervalMinutes = 30
 )
 
@@ -65,6 +72,23 @@ if ($ShareUser)
 		[Text.Encoding]::UTF8.GetBytes($SharePassword), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
 	$settings.ShareUser = $ShareUser
 	$settings.SharePassword = [Convert]::ToBase64String($protected)
+}
+
+if ($ShadowDefenderPassword)
+{
+	if ($ShadowDefenderPassword -eq "ask")
+	{
+		$secure = Read-Host -AsSecureString "Shadow Defender password (leave empty if not used)"
+		$ShadowDefenderPassword = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+			[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+	}
+	if ($ShadowDefenderPassword)
+	{
+		Add-Type -AssemblyName System.Security
+		$protected = [Security.Cryptography.ProtectedData]::Protect(
+			[Text.Encoding]::UTF8.GetBytes($ShadowDefenderPassword), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+		$settings.ShadowDefenderPassword = [Convert]::ToBase64String($protected)
+	}
 }
 
 $settings | ConvertTo-Json | Set-Content -Path (Join-Path $DataDir "settings.json") -Encoding UTF8

@@ -123,6 +123,65 @@ jobs:
           if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running after update" }
           if ((Get-FileHash C:\Veyon\plugins\networkdiscovery.dll).Hash -ne (Get-FileHash C:\VeyonUpdate\networkdiscovery.dll).Hash) { throw "plugin in use was not updated" }
           Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
+      - name: Test Shadow Defender control with a fake CmdTool
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sync = { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1; Write-Output "--- sync.log"; Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 4; Write-Output "--- calls"; if (Test-Path C:\SDFake\calls.log) { Get-Content C:\SDFake\calls.log } }
+          # fake CmdTool: records its calls, /list reports shadow mode while C:\SDFake\frozen exists,
+          # /exit removes it (as after the reboot), /enter creates it
+          New-Item -ItemType Directory -Force C:\SDFake | Out-Null
+          Set-Content -Encoding ASCII C:\SDFake\CmdTool.cmd @(
+            '@echo off',
+            'echo %*>>C:\SDFake\calls.log',
+            'echo %* | find "/list" >nul && if exist C:\SDFake\frozen echo C: is in shadow mode.',
+            'echo %* | find "/enter:" >nul && type nul > C:\SDFake\frozen',
+            'echo %* | find "/exit:" >nul && del C:\SDFake\frozen',
+            'exit /b 0')
+          & .\tools\windows\Install-VeyonAutoUpdate.ps1 -Source C:\VeyonUpdate -Location "Phong Test" -ShadowDefenderPassword "sd-test-pw" | Out-Null
+          $settingsFile = "C:\ProgramData\VeyonUpdate\settings.json"
+          $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+          if (-not $settings.ShadowDefenderPassword -or $settings.ShadowDefenderPassword -match "sd-test-pw") { throw "password not stored encrypted" }
+          $settings | Add-Member -NotePropertyName ShadowDefenderCmdTool -NotePropertyValue C:\SDFake\CmdTool.cmd
+          $settings | ConvertTo-Json | Set-Content $settingsFile
+          Get-Content $settingsFile
+          $calls = { if (Test-Path C:\SDFake\calls.log) { @(Get-Content C:\SDFake\calls.log) } else { @() } }
+          $count = { param($pattern) @(& $calls | Where-Object { $_ -match $pattern }).Count }
+
+          # no ShadowDefender.txt: CmdTool is not even called
+          & $sync
+          if ((& $calls).Count -ne 0) { throw "CmdTool called without ShadowDefender.txt" }
+
+          # frozen + exit: leaves shadow mode with reboot, counter committed
+          New-Item -ItemType File -Force C:\SDFake\frozen | Out-Null
+          Set-Content C:\VeyonUpdate\ShadowDefender.txt "exit"
+          & $sync
+          & $calls
+          if ((& $count '/exit:C: /reboot') -ne 1) { throw "exit not requested" }
+          if ((& $count '/commit:') -ne 1) { throw "attempt counter not committed" }
+          if ((& $count '/pwd:sd-test-pw') -lt 3) { throw "password not passed" }
+          # already unfrozen: nothing more
+          & $sync
+          if ((& $count '/exit:') -ne 1) { throw "exit repeated although unfrozen" }
+          # exit "failed" (still frozen after reboot): one more attempt, then it gives up
+          New-Item -ItemType File -Force C:\SDFake\frozen | Out-Null
+          & $sync
+          New-Item -ItemType File -Force C:\SDFake\frozen | Out-Null
+          & $sync
+          & $sync
+          if ((& $count '/exit:') -ne 2) { throw "reboot loop protection failed" }
+          if (-not (Select-String -Path C:\ProgramData\VeyonUpdate\sync.log -Pattern "giving up" -Quiet)) { throw "give-up not logged" }
+
+          # enter: enters shadow mode once
+          Remove-Item C:\SDFake\frozen
+          Set-Content C:\VeyonUpdate\ShadowDefender.txt "enter"
+          & $sync
+          & $sync
+          if ((& $count '/enter:C:') -ne 1) { throw "enter not requested exactly once" }
+          if (-not (Test-Path C:\SDFake\frozen)) { throw "not frozen" }
+          if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running" }
+          Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 12
+          Write-Output "OK: Shadow Defender control works"
       - uses: actions/upload-artifact@v4
         with:
           name: networkdiscovery-veyon-${{ env.VEYON_VERSION }}-win64

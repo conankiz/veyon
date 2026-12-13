@@ -65,6 +65,35 @@ Các máy tự cập nhật khi khởi động lại hoặc trong vòng 30 phút
 phải build lại plugin (sửa `VEYON_VERSION` trong `.github/workflows/build-windows-plugin.yml` và
 cập nhật code lên phiên bản tương ứng).
 
+## Xả băng / đóng băng Shadow Defender cho cả phòng
+
+Không cần bấm vào biểu tượng Shadow Defender trên từng máy. Tác vụ tự cập nhật (chạy quyền SYSTEM, nên không
+bị bảng UAC chặn) đọc file `ShadowDefender.txt` trong thư mục chia sẻ:
+
+| Nội dung `ShadowDefender.txt` | Kết quả trên máy học viên |
+|---|---|
+| `exit` | Xả băng ổ C: máy đang đóng băng sẽ tự khởi động lại và vào lại ở chế độ thường |
+| `enter` | Đóng băng ổ C ngay, không cần khởi động lại |
+| `exit C D` / `enter C D` | Như trên, cho nhiều ổ |
+| (không có file, hoặc file trống) | Không làm gì |
+
+Mỗi máy kiểm tra trạng thái hiện tại (`CmdTool /list`) trước, nên chỉ làm khi cần: máy đã xả băng thì không
+khởi động lại nữa, máy đã đóng băng thì không đóng băng lại. Để không bao giờ bị khởi động lại liên tục, mỗi
+lần sửa file thì máy chỉ thử xả băng tối đa 2 lần; nếu vẫn không được, máy ghi lỗi vào `sync.log` và thôi.
+
+Quy trình cài phần mềm cho cả phòng:
+
+1. Trên máy giáo viên, mở `C:\VeyonUpdate\ShadowDefender.txt` bằng Notepad, ghi `exit`, lưu lại.
+2. Trong vòng 30 phút, các máy đang mở sẽ tự khởi động lại và xả băng. Muốn nhanh hơn thì trong Veyon Master
+   chọn cả phòng rồi bấm **Reboot**: các máy sẽ xả băng khoảng 1 phút sau khi khởi động.
+3. Cài phần mềm.
+4. Sửa file thành `enter`, lưu lại. Các máy tự đóng băng trong vòng 30 phút, hoặc ngay khi khởi động lại.
+
+**Cài đặt (1 lần mỗi máy):** mật khẩu Shadow Defender được hỏi khi chạy `CaiDat-MayHocVien.bat`
+(dòng `set SHADOWDEFENDER=ask`), rồi mã hoá lưu trên máy, chỉ tài khoản SYSTEM đọc được. Không ghi mật khẩu
+vào thư mục chia sẻ. Máy đã cài trước đây thì **xả băng bằng tay một lần**, chạy lại `CaiDat-MayHocVien.bat`
+mới, rồi đóng băng lại. Nếu chạy khi đang đóng băng thì cài đặt sẽ mất sau khi khởi động lại.
+
 ## Gỡ tự động cập nhật
 
 ```powershell
