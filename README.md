@@ -22,14 +22,87 @@ không phải build lại cả Veyon.
 | Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 | Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 
-### Cài đặt và cập nhật
+### Triển khai mới
 
-Xem hướng dẫn chi tiết (tiếng Việt) ở [`tools/windows/HUONG-DAN.md`](tools/windows/HUONG-DAN.md). Tóm tắt:
+Hướng dẫn đầy đủ hơn ở [`tools/windows/HUONG-DAN.md`](tools/windows/HUONG-DAN.md). Ví dụ bên dưới dùng máy giáo
+viên tên `GIAOVIEN` và phòng tên `Phong 1`. Nếu tên khác thì thay cho đúng.
 
-1. Máy giáo viên: cài Veyon 4.11.7 chính thức, tạo thư mục chia sẻ `C:\VeyonUpdate`, rồi chép vào đó bộ cài,
-   `networkdiscovery.dll`, `demo.dll`, `Sync-Veyon.ps1`, `veyon-config.json` và `giaovien_public_key.pem`.
-2. Mỗi máy học viên (lúc đang xả băng): chạy `CaiDat-MayHocVien.bat` bằng **Run as administrator**, một lần duy nhất.
-3. Những lần sau, chỉ cần chép file mới vào `C:\VeyonUpdate`. Các máy tự cập nhật lúc khởi động hoặc trong vòng 30 phút.
+Chuẩn bị:
+- Bộ cài chính thức `veyon-4.11.7.0-win64-setup.exe` (https://github.com/veyon/veyon/releases/tag/v4.11.7)
+- Gói `veyon-plugins-4.11.7-win64`, tải ở mục **Actions** của repo này (lần build mới nhất của workflow
+  *Windows: NetworkDiscovery and Demo plugins*). Gói gồm `networkdiscovery.dll`, `demo.dll`, `Sync-Veyon.ps1`,
+  `Install-VeyonAutoUpdate.ps1`, `CaiDat-MayHocVien.bat` và `HUONG-DAN.md`.
+
+#### A. Máy giáo viên (làm 1 lần)
+
+1. **Cài Veyon**: chạy bộ cài 4.11.7, cài đầy đủ (có Veyon Master).
+2. **Đặt mạng là Private**: Settings → Network & Internet → chọn card mạng của phòng máy → *Private network*.
+   Ở chế độ Public, tường lửa sẽ chặn Demo (cổng 11400) và việc tìm máy (UDP 11500).
+3. **Tạo tài khoản đọc thư mục chia sẻ** (cần khi mạng không có domain). Mở PowerShell bằng *Run as administrator*:
+   ```powershell
+   net user veyonupdate MatKhauManh /add
+   Set-LocalUser veyonupdate -PasswordNeverExpires $true
+   ```
+4. **Tạo thư mục chia sẻ** `C:\VeyonUpdate`: chuột phải → Properties → *Sharing* → *Advanced Sharing* → tick
+   *Share this folder*, tên chia sẻ `VeyonUpdate` → *Permissions*: cho `veyonupdate` quyền **Read**. Ở tab
+   *Security*, cũng thêm `veyonupdate` với quyền **Read**.
+5. **Chép vào `C:\VeyonUpdate`**: bộ cài `veyon-4.11.7.0-win64-setup.exe`, `networkdiscovery.dll`, `demo.dll`
+   và `Sync-Veyon.ps1`.
+6. **Cài tự cập nhật cho máy giáo viên**. Bước này đồng thời cài plugin vào Veyon. Trong PowerShell admin, tại
+   thư mục đã giải nén gói:
+   ```powershell
+   .\Install-VeyonAutoUpdate.ps1 -Source C:\VeyonUpdate -Role Teacher -Location "Phong 1"
+   ```
+7. **Cấu hình trong Veyon Configurator**:
+   - *General → Network object directory*: chọn **Automatic discovery**.
+   - Tab *Network discovery*: đặt **Shared secret** (một mật khẩu bất kỳ, sẽ giống nhau trên mọi máy) và
+     *Location of this computer* = `Phong 1`.
+   - *Authentication*: chọn **Key file authentication**. Ở trang *Authentication keys*, tạo cặp khoá tên `giaovien`.
+   - Bấm **Apply** để lưu.
+8. **Xuất cấu hình và khoá công khai** vào thư mục chia sẻ:
+   ```powershell
+   & "C:\Program Files\Veyon\veyon-cli.exe" config export C:\VeyonUpdate\veyon-config.json
+   & "C:\Program Files\Veyon\veyon-cli.exe" authkeys export giaovien/public C:\VeyonUpdate\giaovien_public_key.pem
+   ```
+9. **Kiểm tra**: `Get-Service VeyonService` phải báo *Running*. Mở Veyon Master: ở nút Demo có mũi tên chọn
+   màn hình hoặc **Select window...**.
+
+Lưu ý: khi Demo, hãy dùng trực tiếp máy giáo viên. Nếu điều khiển máy giáo viên qua Remote Desktop, học viên chỉ
+thấy màn hình khoá.
+
+#### B. Máy học viên (làm 1 lần mỗi máy)
+
+1. **Xả băng Shadow Defender bằng tay** (nếu có). Mọi thứ cài trong lúc đóng băng sẽ mất sau khi khởi động lại.
+2. **Đặt mạng là Private**, như bước A.2.
+3. Chép 3 file `CaiDat-MayHocVien.bat`, `Install-VeyonAutoUpdate.ps1` và `Sync-Veyon.ps1` vào USB, cùng một thư mục.
+   Mở `CaiDat-MayHocVien.bat` bằng Notepad, sửa một lần cho cả phòng:
+   ```bat
+   set SOURCE=\\GIAOVIEN\VeyonUpdate
+   set SHAREUSER=GIAOVIEN\veyonupdate
+   set LOCATION=Phong 1
+   set SHADOWDEFENDER=ask
+   ```
+   Nếu máy không có Shadow Defender thì để trống `SHADOWDEFENDER=`.
+4. Trên máy học viên: chuột phải `CaiDat-MayHocVien.bat` → **Run as administrator**. Nhập mật khẩu của
+   `veyonupdate`, sau đó nhập mật khẩu Shadow Defender. Script sẽ tự cài Veyon (không có Master), plugin, cấu hình
+   và khoá của máy giáo viên. Mật khẩu được mã hoá lưu trên máy, chỉ tài khoản SYSTEM đọc được.
+5. **Kiểm tra**: máy hiện lên trong Veyon Master trên máy giáo viên sau khoảng 10 giây. Nếu không thấy, xem
+   `C:\ProgramData\VeyonUpdate\sync.log`.
+6. **Đóng băng lại**: bằng tay, hoặc ghi `enter` vào `C:\VeyonUpdate\ShadowDefender.txt` trên máy giáo viên.
+
+#### C. Dùng hằng ngày (chỉ thao tác trên máy giáo viên)
+
+| Muốn | Làm |
+|---|---|
+| Cập nhật Veyon, plugin, cấu hình, script | Chép file mới đè vào `C:\VeyonUpdate`. Các máy tự cập nhật lúc khởi động hoặc trong vòng 30 phút. Máy giáo viên thì mở lại Veyon Master sau khi cập nhật |
+| Cập nhật ngay trên máy giáo viên | `Start-ScheduledTask "Veyon Auto Update"` (PowerShell admin) |
+| Cập nhật ngay các máy học viên | Trong Veyon Master, chọn máy → **Reboot**. Máy cập nhật khoảng 1 phút sau khi khởi động |
+| Xả băng cả phòng (để cài phần mềm) | Ghi `exit` vào `C:\VeyonUpdate\ShadowDefender.txt`, rồi Reboot các máy hoặc chờ tối đa 30 phút |
+| Đóng băng lại | Ghi `enter` vào file đó. Máy đóng băng ngay, không cần khởi động lại |
+| Share một cửa sổ | Mũi tên ở nút Demo → **Select window...** → chọn cửa sổ → bấm Demo → bấm vào cửa sổ đó để đưa nó lên trước |
+
+Khi đang đóng băng, các cập nhật sẽ mất sau mỗi lần khởi động lại, nhưng máy sẽ tự chép lại. Muốn giữ hẳn thì xả
+băng, cho máy cập nhật xong rồi đóng băng lại.
 
 ### Build
 
