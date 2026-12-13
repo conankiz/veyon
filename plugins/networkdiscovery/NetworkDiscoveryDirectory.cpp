@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+
 #include <QJsonObject>
 #include <QMap>
 #include <QNetworkDatagram>
@@ -27,7 +29,7 @@ NetworkDiscoveryDirectory::NetworkDiscoveryDirectory(NetworkDiscoveryConfigurati
 	m_secret = m_configuration.sharedSecret().plainText().toByteArray();
 
 	// an ephemeral port: answers to our own broadcasts pass stateful host firewalls
-	if (m_socket->bind(QHostAddress::AnyIPv4, 0) == false)
+	if (m_socket->bind(QHostAddress(QHostAddress::AnyIPv4), 0) == false)
 	{
 		vWarning() << "could not bind UDP socket:" << m_socket->errorString();
 	}

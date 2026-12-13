@@ -29,7 +29,7 @@ bool NetworkDiscoveryResponder::start()
 	const auto port = static_cast<quint16>(m_configuration.port());
 
 	// several Veyon Server instances (multi-session mode) share the port and all answer
-	if (m_socket->bind(QHostAddress::AnyIPv4, port,
+	if (m_socket->bind(QHostAddress(QHostAddress::AnyIPv4), port,
 					   QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint) == false)
 	{
 		vWarning() << "could not bind UDP port" << port << m_socket->errorString();

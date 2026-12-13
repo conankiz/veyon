@@ -24,7 +24,7 @@ private:
 	static int freeUdpPort()
 	{
 		QUdpSocket socket;
-		socket.bind(QHostAddress::LocalHost, 0);
+		socket.bind(QHostAddress(QHostAddress::LocalHost), 0);
 		return socket.localPort();
 	}
 
