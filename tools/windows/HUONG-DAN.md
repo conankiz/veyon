@@ -57,6 +57,7 @@ Với domain, cũng có thể đặt `CaiDat-MayHocVien.bat` làm Startup Script
 |---|---|
 | Plugin (tính năng mới) | Chép `networkdiscovery.dll` mới đè vào thư mục chia sẻ |
 | Cấu hình | Xuất lại `veyon-config.json` vào thư mục chia sẻ |
+| Script tự cập nhật | Chép `Sync-Veyon.ps1` mới vào thư mục chia sẻ: các máy tự thay và chạy bản mới |
 | Phiên bản Veyon | Chép bộ cài mới vào, **kèm** `networkdiscovery.dll` build cho đúng phiên bản đó |
 
 Các máy tự cập nhật khi khởi động lại hoặc trong vòng 30 phút. Không cần đụng vào từng máy nữa.
