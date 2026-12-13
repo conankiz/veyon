@@ -1,0 +1,105 @@
+name: "Windows: NetworkDiscovery plugin"
+
+# Builds networkdiscovery.dll for the official Veyon Windows release (same version, MinGW-w64,
+# msvcrt) and checks that the official installation loads it. On tags the DLL and the deployment
+# scripts are attached to the GitHub release.
+on:
+  push:
+    branches: [ "main", "feature/**" ]
+    tags: [ "v*.*.*", "nd-*" ]
+    paths:
+      - "plugins/networkdiscovery/**"
+      - "tools/windows/**"
+      - ".github/workflows/build-windows-plugin.yml"
+  pull_request:
+    paths:
+      - "plugins/networkdiscovery/**"
+      - "tools/windows/**"
+      - ".github/workflows/build-windows-plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # official release the plugin is built for; plugins are only loaded by exactly this version
+  VEYON_VERSION: "4.11.7"
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        shell: bash
+        run: git submodule update --init --depth 1 3rdparty/kldap 3rdparty/libvncserver 3rdparty/ultravnc 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver
+      # MINGW64 uses msvcrt like the official build
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          cache: true
+          install: >-
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-qt6-base
+            mingw-w64-x86_64-qt6-tools
+            mingw-w64-x86_64-qt6-5compat
+            mingw-w64-x86_64-qca-qt6
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-lzo2
+            mingw-w64-x86_64-libjpeg-turbo
+            mingw-w64-x86_64-libpng
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-openldap
+            mingw-w64-x86_64-cyrus-sasl
+      - name: Interception library (not packaged in MSYS2)
+        run: |
+          url=https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library
+          curl -fsSL -o /mingw64/include/interception.h $url/interception.h
+          curl -fsSL -o interception.c $url/interception.c
+          gcc -O2 -shared -DINTERCEPTION_EXPORT interception.c -o /mingw64/bin/interception.dll \
+            -Wl,--out-implib,/mingw64/lib/libinterception.dll.a
+          rm interception.c
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON \
+            -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
+      - name: Build
+        run: |
+          ninja -C build networkdiscovery
+          strip build/plugins/networkdiscovery/networkdiscovery.dll
+          mkdir -p dist
+          cp build/plugins/networkdiscovery/networkdiscovery.dll dist/
+          cp tools/windows/*.ps1 tools/windows/*.md dist/ 2>/dev/null || true
+          objdump -p dist/networkdiscovery.dll | grep "DLL Name"
+      # install the official release silently and check that it loads the plugin
+      - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/veyon/veyon/releases/download/v$env:VEYON_VERSION/veyon-$env:VEYON_VERSION.0-win64-setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile veyon-setup.exe
+          Start-Process -FilePath .\veyon-setup.exe -ArgumentList "/S","/D=C:\Veyon" -Wait
+          Copy-Item dist\networkdiscovery.dll C:\Veyon\plugins\
+          $plugins = & C:\Veyon\veyon-cli.exe plugin list 2>&1 | Out-String
+          Write-Output $plugins
+          if ($plugins -notmatch "NetworkDiscovery") { throw "official Veyon did not load the plugin" }
+          $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
+          if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
+          Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: networkdiscovery-veyon-${{ env.VEYON_VERSION }}-win64
+          path: dist/
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
