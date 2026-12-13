@@ -10,6 +10,8 @@
       networkdiscovery.dll              plugin; copied into the plugins folder when it differs
       veyon-config.json                 exported configuration; imported when it changed
       <name>_public_key.pem             public key of the teacher computer; imported on student computers
+      ShadowDefender.txt                "exit" or "enter" (optionally followed by drive letters, default C):
+                                        Shadow Defender mode wanted on student computers, see Sync-ShadowDefender
 
     Only what changed is applied, and the Veyon Service is restarted once if needed.
     Everything is logged to C:\ProgramData\VeyonUpdate\sync.log.
@@ -119,6 +121,163 @@ try
 	{
 		Write-Log "update folder $($settings.Source) not reachable, trying again later"
 		exit 0
+	}
+
+
+	# --- Shadow Defender (freeze software) ------------------------------------------------------------------
+	# ShadowDefender.txt in the update folder names the wanted mode: "exit" (unfrozen, e.g. to install software)
+	# or "enter" (frozen). The current mode is read with "CmdTool /list", so the command is only carried out
+	# when the computer is not yet in the wanted mode. Leaving shadow mode needs a reboot; to never end up in a
+	# reboot loop, the attempts are counted in a file which is committed through shadow mode.
+
+	$ShadowStateFile = Join-Path $DataDir "shadow-defender.json"
+
+	function Get-ShadowDefenderPassword
+	{
+		if (-not $settings.ShadowDefenderPassword) { return $null }
+		Add-Type -AssemblyName System.Security
+		$protected = [Convert]::FromBase64String($settings.ShadowDefenderPassword)
+		return [Text.Encoding]::UTF8.GetString(
+			[Security.Cryptography.ProtectedData]::Unprotect($protected, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine))
+	}
+
+	function Invoke-ShadowDefender([string]$CmdTool, [string[]]$Arguments)
+	{
+		# CmdTool is a GUI program: wait for it explicitly and capture its output through a file
+		$outFile = Join-Path $DataDir "cmdtool.out"
+		Remove-Item -Force $outFile -ErrorAction SilentlyContinue
+		$quoted = $Arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }
+		$process = Start-Process -FilePath $CmdTool -ArgumentList $quoted -PassThru -NoNewWindow `
+			-RedirectStandardOutput $outFile
+		$null = $process.Handle  # keeps the exit code available
+		if (-not $process.WaitForExit(120000))
+		{
+			$process.Kill()
+			throw "Shadow Defender CmdTool did not finish"
+		}
+		$output = if (Test-Path $outFile) { Get-Content $outFile -Raw } else { "" }
+		Remove-Item -Force $outFile -ErrorAction SilentlyContinue
+		return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = "$output" }
+	}
+
+	function Get-ShadowRequest
+	{
+		$file = Join-Path $settings.Source "ShadowDefender.txt"
+		if ($settings.Role -eq "Teacher" -or -not (Test-Path $file)) { return $null }
+		$line = Get-Content $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") } |
+			Select-Object -First 1
+		if (-not $line) { return $null }
+		$words = $line.ToLower() -split '[\s,;]+' | Where-Object { $_ }
+		$action = $words[0]
+		if ($action -notin @("exit", "enter"))
+		{
+			Write-Log "WARNING: ShadowDefender.txt: unknown command '$($words[0])' (use exit or enter)"
+			return $null
+		}
+		$drives = @($words | Select-Object -Skip 1 | ForEach-Object { $_.TrimEnd(':').ToUpper() } |
+			Where-Object { $_ -match '^[A-Z]$' })
+		if ($drives.Count -eq 0) { $drives = @("C") }
+
+		$cmdTool = Join-Path ${env:ProgramFiles} "Shadow Defender\CmdTool.exe"
+		if ($settings.ShadowDefenderCmdTool) { $cmdTool = $settings.ShadowDefenderCmdTool }
+		if (-not (Test-Path $cmdTool))
+		{
+			return $null
+		}
+		$password = Get-ShadowDefenderPassword
+		if (-not $password)
+		{
+			Write-Log "WARNING: ShadowDefender.txt found but no Shadow Defender password configured (Install-VeyonAutoUpdate.ps1 -ShadowDefenderPassword)"
+			return $null
+		}
+
+		$list = Invoke-ShadowDefender $cmdTool @("/pwd:$password", "/list")
+		$frozen = @([regex]::Matches($list.Output, '(?im)^\s*([A-Z]):\s*is in shadow mode') |
+			ForEach-Object { $_.Groups[1].Value.ToUpper() })
+
+		if ($action -eq "exit") { $pending = @($drives | Where-Object { $_ -in $frozen }) }
+		else { $pending = @($drives | Where-Object { $_ -notin $frozen }) }
+
+		return [pscustomobject]@{
+			Action = $action
+			Drives = $drives
+			Pending = $pending
+			Key = "$action $($drives -join ',') $((Get-Item $file).LastWriteTimeUtc.Ticks)"
+			CmdTool = $cmdTool
+			Password = $password
+		}
+	}
+
+	# leaves shadow mode (reboots the computer) if requested; called before anything else is updated, because
+	# changes made in shadow mode would be lost
+	function Exit-ShadowMode($Request)
+	{
+		if (-not $Request -or $Request.Action -ne "exit" -or $Request.Pending.Count -eq 0) { return }
+
+		$shadowState = @{ Key = ""; Attempts = 0 }
+		if (Test-Path $ShadowStateFile)
+		{
+			$json = Get-Content $ShadowStateFile -Raw | ConvertFrom-Json
+			$shadowState.Key = "$($json.Key)"
+			$shadowState.Attempts = [int]$json.Attempts
+		}
+		if ($shadowState.Key -ne $Request.Key)
+		{
+			$shadowState = @{ Key = $Request.Key; Attempts = 0 }
+		}
+		if ($shadowState.Attempts -ge 2)
+		{
+			Write-Log "WARNING: still in shadow mode after $($shadowState.Attempts) attempts to leave it, giving up (save ShadowDefender.txt again to retry)"
+			return
+		}
+
+		$shadowState.Attempts++
+		$shadowState | ConvertTo-Json | Set-Content -Path $ShadowStateFile -Encoding UTF8
+		# write the attempt counter through to the real disk, so it survives the reboot
+		$commit = Invoke-ShadowDefender $Request.CmdTool @("/pwd:$($Request.Password)", "/commit:$ShadowStateFile")
+		if ($commit.ExitCode -ne 0)
+		{
+			# without the counter, only allow one attempt per uptime window, so a failing exit can't loop quickly
+			$uptime = (Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+			if ($uptime.TotalMinutes -lt 20)
+			{
+				Write-Log "WARNING: could not commit $ShadowStateFile ($($commit.ExitCode)), leaving shadow mode after 20 minutes uptime"
+				return
+			}
+		}
+
+		Write-Log "Shadow Defender: leaving shadow mode on $($Request.Pending -join ', ') (attempt $($shadowState.Attempts)), rebooting"
+		$drives = ($Request.Pending | ForEach-Object { "$($_):" }) -join ""
+		$result = Invoke-ShadowDefender $Request.CmdTool @("/pwd:$($Request.Password)", "/exit:$drives", "/reboot")
+		Write-Log "ERROR: Shadow Defender did not reboot ($($result.ExitCode)) $($result.Output.Trim())"
+	}
+
+	# enters shadow mode if requested; called after all updates, so they are kept
+	function Enter-ShadowMode($Request)
+	{
+		if (-not $Request -or $Request.Action -ne "enter" -or $Request.Pending.Count -eq 0) { return }
+		$drives = ($Request.Pending | ForEach-Object { "$($_):" }) -join ""
+		$result = Invoke-ShadowDefender $Request.CmdTool @("/pwd:$($Request.Password)", "/enter:$drives")
+		if ($result.ExitCode -eq 0)
+		{
+			Write-Log "Shadow Defender: entered shadow mode on $($Request.Pending -join ', ')"
+			Remove-Item -Force $ShadowStateFile -ErrorAction SilentlyContinue
+		}
+		else
+		{
+			Write-Log "ERROR: Shadow Defender could not enter shadow mode ($($result.ExitCode)) $($result.Output.Trim())"
+		}
+	}
+
+	$shadowRequest = $null
+	try
+	{
+		$shadowRequest = Get-ShadowRequest
+		Exit-ShadowMode $shadowRequest
+	}
+	catch
+	{
+		Write-Log "ERROR: Shadow Defender: $($_.Exception.Message)"
 	}
 
 	function Get-VeyonDir
@@ -285,6 +444,15 @@ try
 	}
 
 	Save-State
+
+	try
+	{
+		Enter-ShadowMode $shadowRequest
+	}
+	catch
+	{
+		Write-Log "ERROR: Shadow Defender: $($_.Exception.Message)"
+	}
 }
 catch
 {
