@@ -24,16 +24,19 @@ thư mục chia sẻ, mọi máy sẽ tự cập nhật khi khởi động hoặ
      (`veyon-cli config export C:\VeyonUpdate\veyon-config.json`). Trong cấu hình nên đặt:
      - *General → Network object directory*: **Automatic discovery**
      - *Network discovery → Shared secret*: một mật khẩu bất kỳ, giống nhau trên mọi máy
-     - Khoá xác thực (Authentication keys): nhập khoá công khai, để máy học viên tin máy giáo viên
+     - *Authentication*: chọn *Key file authentication*, tạo cặp khoá tên `giaovien`
+   - `giaovien_public_key.pem`: khoá công khai của máy giáo viên, để máy học viên cho phép máy giáo viên điều khiển
+     (`veyon-cli authkeys export giaovien/public C:\VeyonUpdate\giaovien_public_key.pem`).
+     Script tự nhập khoá này trên máy học viên.
 
 **Mạng không có domain (workgroup):** tạo một tài khoản Windows thường trên máy giáo viên, ví dụ
 `veyonupdate`, cho tài khoản này quyền đọc thư mục chia sẻ. Lúc cài ở bước 2 thì truyền thêm
-`-ShareUser GV-PC\veyonupdate`. Mật khẩu được mã hoá lưu trên từng máy, chỉ tài khoản SYSTEM đọc được.
+`-ShareUser GIAOVIEN\veyonupdate` (đã có sẵn trong file .bat). Mật khẩu được mã hoá lưu trên từng máy, chỉ tài khoản SYSTEM đọc được.
 
 ## Bước 2: cài trên từng máy học viên (làm 1 lần mỗi máy)
 
 1. Chép cả thư mục script (`Install-VeyonAutoUpdate.ps1`, `Sync-Veyon.ps1`, `CaiDat-MayHocVien.bat`) vào USB.
-2. Mở `CaiDat-MayHocVien.bat` bằng Notepad, sửa `SOURCE` (đường dẫn chia sẻ) và `LOCATION` (tên phòng).
+2. Mở `CaiDat-MayHocVien.bat` bằng Notepad, sửa `SOURCE` (đường dẫn chia sẻ), `SHAREUSER` (tài khoản đọc thư mục) và `LOCATION` (tên phòng). Script sẽ hỏi mật khẩu của tài khoản đó.
 3. Trên mỗi máy: bấm chuột phải vào `CaiDat-MayHocVien.bat` rồi chọn **Run as administrator**.
    Script sẽ cài Veyon, plugin và cấu hình ngay, đồng thời đăng ký tác vụ tự cập nhật.
 
