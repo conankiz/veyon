@@ -10,6 +10,7 @@
       networkdiscovery.dll              plugin; copied into the plugins folder when it differs
       veyon-config.json                 exported configuration; imported when it changed
       <name>_public_key.pem             public key of the teacher computer; imported on student computers
+      Sync-Veyon.ps1                    newer version of this script; replaces the installed copy and runs right away
       ShadowDefender.txt                "exit" or "enter" (optionally followed by drive letters, default C):
                                         Shadow Defender mode wanted on student computers, see Sync-ShadowDefender
 
@@ -123,6 +124,20 @@ try
 		exit 0
 	}
 
+
+	# a new version of this script in the update folder replaces the installed copy and is run right after this run
+	$selfUpdated = $false
+	$newScript = Join-Path $settings.Source "Sync-Veyon.ps1"
+	$thisScript = Join-Path $DataDir "Sync-Veyon.ps1"
+	if ((Test-Path $newScript) -and $PSCommandPath -eq $thisScript -and
+		(Get-FileHash -Algorithm SHA256 $newScript).Hash -ne (Get-FileHash -Algorithm SHA256 $thisScript).Hash)
+	{
+		Copy-Item -Force $newScript "$thisScript.new"
+		Move-Item -Force "$thisScript.new" $thisScript
+		Write-Log "Sync-Veyon.ps1 updated, running the new version"
+		$selfUpdated = $true
+		exit 0  # runs the finally block below, which starts the new version
+	}
 
 	# --- Shadow Defender (freeze software) ------------------------------------------------------------------
 	# ShadowDefender.txt in the update folder names the wanted mode: "exit" (unfrozen, e.g. to install software)
@@ -294,10 +309,18 @@ try
 
 	function Get-InstalledVersion([string]$VeyonDir)
 	{
-		if (-not $VeyonDir) { return [version]"0.0" }
+		if (-not $VeyonDir) { return ConvertTo-Version "0" }
 		$core = Join-Path $VeyonDir "veyon-core.dll"
-		if (-not (Test-Path $core)) { return [version]"0.0" }
-		return [version]((Get-Item $core).VersionInfo.ProductVersion -replace '[^0-9.].*$', '')
+		if (-not (Test-Path $core)) { return ConvertTo-Version "0" }
+		return ConvertTo-Version ((Get-Item $core).VersionInfo.ProductVersion -replace '[^0-9.].*$', '')
+	}
+
+	# "4.11.7" and "4.11.7.0" must compare equal ([version] treats a missing part as lower than 0)
+	function ConvertTo-Version([string]$Text)
+	{
+		$parts = @($Text -split '\.' | Where-Object { $_ -ne "" } | ForEach-Object { [int]$_ })
+		while ($parts.Count -lt 4) { $parts += 0 }
+		return [version]::new($parts[0], $parts[1], $parts[2], $parts[3])
 	}
 
 	function Get-FileHashString([string]$Path)
@@ -313,7 +336,7 @@ try
 	$installer = Get-ChildItem -Path $settings.Source -Filter "veyon-*-win64-setup.exe" -ErrorAction SilentlyContinue |
 		ForEach-Object {
 			if ($_.Name -match '^veyon-(\d+\.\d+\.\d+(\.\d+)?)-win64-setup\.exe$') {
-				[pscustomobject]@{ File = $_; Version = [version]$Matches[1] }
+				[pscustomobject]@{ File = $_; Version = ConvertTo-Version $Matches[1] }
 			}
 		} | Sort-Object Version -Descending | Select-Object -First 1
 
@@ -473,6 +496,11 @@ finally
 	if ($mappedShare)
 	{
 		Invoke-Quiet net.exe use $mappedShare /delete /y | Out-Null
+	}
+
+	if ($selfUpdated)
+	{
+		& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $thisScript
 	}
 }
 

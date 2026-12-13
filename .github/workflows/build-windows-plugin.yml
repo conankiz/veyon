@@ -182,6 +182,25 @@ jobs:
           if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running" }
           Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 12
           Write-Output "OK: Shadow Defender control works"
+      - name: Test self-update of Sync-Veyon.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installed = "C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1"
+          (Get-Content tools\windows\Sync-Veyon.ps1 -Raw) + "`n# self-update test`n" | Set-Content -NoNewline C:\VeyonUpdate\Sync-Veyon.ps1
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installed
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash C:\VeyonUpdate\Sync-Veyon.ps1).Hash) { throw "script not updated" }
+          $log = Get-Content C:\ProgramData\VeyonUpdate\sync.log
+          if (($log | Select-String "Sync-Veyon.ps1 updated").Count -ne 1) { throw "self-update not logged once" }
+          # the installer of the installed version (named 4.11.7.0 while Veyon reports 4.11.7) is not installed again
+          Copy-Item veyon-setup.exe "C:\VeyonUpdate\veyon-$env:VEYON_VERSION.0-win64-setup.exe"
+          # the new version ran and changed nothing; a further run doesn't update again
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installed
+          if ((Get-Content C:\ProgramData\VeyonUpdate\sync.log | Select-String "Sync-Veyon.ps1 updated").Count -ne 1) { throw "updated twice" }
+          if (Get-Content C:\ProgramData\VeyonUpdate\sync.log | Select-String "installing Veyon") { throw "installed version installed again" }
+          if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running" }
+          Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 6
+          Write-Output "OK: self-update works"
       - uses: actions/upload-artifact@v4
         with:
           name: networkdiscovery-veyon-${{ env.VEYON_VERSION }}-win64
