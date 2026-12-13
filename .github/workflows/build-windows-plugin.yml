@@ -87,13 +87,24 @@ jobs:
           $url = "https://github.com/veyon/veyon/releases/download/v$env:VEYON_VERSION/veyon-$env:VEYON_VERSION.0-win64-setup.exe"
           Invoke-WebRequest -Uri $url -OutFile veyon-setup.exe
           Start-Process -FilePath .\veyon-setup.exe -ArgumentList "/S","/D=C:\Veyon" -Wait
-          Copy-Item dist\networkdiscovery.dll C:\Veyon\plugins\
+          # roll out the plugin and a configuration through the auto-update scripts, as on a classroom computer
+          New-Item -ItemType Directory -Force C:\VeyonUpdate | Out-Null
+          Copy-Item dist\networkdiscovery.dll C:\VeyonUpdate\
+          & C:\Veyon\veyon-cli.exe config export C:\VeyonUpdate\veyon-config.json
+          & .\tools\windows\Install-VeyonAutoUpdate.ps1 -Source C:\VeyonUpdate -Location "Phong Test"
+          if (-not (Test-Path C:\Veyon\plugins\networkdiscovery.dll)) { throw "auto-update did not install the plugin" }
           $plugins = & C:\Veyon\veyon-cli.exe plugin list 2>&1 | Out-String
           Write-Output $plugins
           if ($plugins -notmatch "NetworkDiscovery") { throw "official Veyon did not load the plugin" }
           $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
           if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
-          Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION"
+          if ($config -notmatch "NetworkDiscovery/Location=Phong Test") { throw "per-computer location not applied" }
+          # a second run changes nothing
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\VeyonUpdate\Sync-Veyon.ps1
+          $log = Get-Content C:\ProgramData\VeyonUpdate\sync.log
+          Write-Output $log
+          if (($log | Select-String "updating networkdiscovery.dll").Count -ne 1) { throw "plugin was copied more than once" }
+          Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
       - uses: actions/upload-artifact@v4
         with:
           name: networkdiscovery-veyon-${{ env.VEYON_VERSION }}-win64
