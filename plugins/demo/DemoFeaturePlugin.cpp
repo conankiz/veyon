@@ -870,7 +870,9 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 			arguments.value(argToString(Argument::ViewportWidth)).toInt(),
 			arguments.value(argToString(Argument::ViewportHeight)).toInt()};
 
-		if (viewport.isNull() || viewport.isEmpty())
+		// the screen or window selection refers to the screens of this computer: it must not be applied when
+		// sharing the screen of a user (demo server on another computer), which would show some random part of it
+		if ((viewport.isNull() || viewport.isEmpty()) && demoServerHost.isEmpty())
 		{
 			viewport = viewportFromScreenSelection();
 		}
