@@ -195,6 +195,13 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 			DemoWindowList::restore(m_sharedWindow);
 		}
 
+		// stop demo servers which may have been left running by an earlier demo of a user's screen - but not
+		// on this computer, whose demo server is started below
+		auto remoteComputerControlInterfaces = computerControlInterfaces;
+		remoteComputerControlInterfaces.removeLocalHostInterfaces();
+		sendFeatureMessage(FeatureMessage{m_demoServerFeature.uid(), FeatureCommand::StopDemoServer},
+						   remoteComputerControlInterfaces);
+
 		// start demo clients
 		controlFeature(demoClientFeatureUid, Operation::Start, {}, computerControlInterfaces);
 
@@ -255,6 +262,10 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 			{argToString(Argument::DemoServerHost), HostAddress::parseHost(demoServerHost)},
 			{argToString(Argument::DemoServerPort), demoServerPort},
 		};
+
+		// stop demo servers which may have been left running by an earlier demo of another user's screen
+		sendFeatureMessage(FeatureMessage{m_demoServerFeature.uid(), FeatureCommand::StopDemoServer},
+						   userDemoControlInterfaces);
 
 		controlFeature(feature == m_shareUserScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, demoClientArgs, userDemoControlInterfaces);
@@ -367,11 +378,20 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 			return true;
 		}
 
-		// if a demo server is started, it's likely that the demo accidentally was
-		// started on master computer as well therefore we deny starting a demo on
-		// hosts on which a demo server is running - exception: debug mode
+		auto socket = qobject_cast<QTcpSocket*>(messageContext.ioDevice());
+		if (socket == nullptr)
+		{
+			vCritical() << "invalid socket";
+			return false;
+		}
+
+		// a fullscreen demo must never lock the computer the Veyon Master giving the demo runs on - this
+		// used to be detected by a running demo server, which however also kept a computer from receiving
+		// any fullscreen demo when a demo server from an earlier demo of its user's screen was left running
+		// (e.g. after the master was closed during the demo) - exception: debug mode
 		if (message.featureUid() == m_demoClientFullScreenFeature.uid() &&
-			server.featureWorkerManager().isWorkerRunning(m_demoServerFeature.uid()) &&
+			message.command<FeatureCommand>() == FeatureCommand::StartDemoClient &&
+			HostAddress(socket->peerAddress().toString()).isLocalHost() &&
 			VeyonCore::config().logLevel() < Logger::LogLevel::Debug)
 		{
 			return false;
@@ -387,13 +407,6 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 		{
 			vDebug() << "not starting demo client since not running in a user session";
 			return true;
-		}
-
-		auto socket = qobject_cast<QTcpSocket*>(messageContext.ioDevice());
-		if (socket == nullptr)
-		{
-			vCritical() << "invalid socket";
-			return false;
 		}
 
 		if (message.command<FeatureCommand>() == FeatureCommand::StartDemoClient &&
