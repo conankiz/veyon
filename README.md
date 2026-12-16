@@ -19,6 +19,7 @@ không phải build lại cả Veyon.
 | Tự phát hiện máy học viên | Máy học viên tự hiện trên Veyon Master, không cần IP tĩnh hay thêm tay (hợp với DHCP). Máy giáo viên gửi broadcast UDP 11500, máy học viên trả lời, có xác thực HMAC bằng mật khẩu chung | [`plugins/networkdiscovery`](plugins/networkdiscovery/README.md) |
 | Share riêng một cửa sổ | Menu nút **Demo** có thêm **Select window...**: học viên chỉ thấy vùng của cửa sổ đã chọn, và vùng này tự đi theo khi cửa sổ di chuyển hay đổi kích thước. Khi cửa sổ bị thu nhỏ, bị đóng hoặc bị cửa sổ khác đè lên, học viên thấy màn hình "The demo is paused" | [`plugins/demo`](plugins/demo) (`DemoWindowList`) |
 | Share riêng một màn hình | Có sẵn trong Veyon: mũi tên ở nút Demo → chọn màn hình | — |
+| Share màn hình một học viên cho cả lớp | Đã sửa lỗi của Veyon gốc: khi đang chọn máy, màn hình học viên chỉ hiện trên máy giáo viên mà không tới các máy khác. Cũng sửa lỗi bộ phát Demo cũ còn sót chặn Demo toàn màn hình | [`plugins/demo`](plugins/demo) |
 | Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 | Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 
@@ -58,6 +59,12 @@ Chuẩn bị:
    - Tab *Network discovery*: đặt **Shared secret** (một mật khẩu bất kỳ, sẽ giống nhau trên mọi máy) và
      *Location of this computer* = `Phong 1`.
    - *Authentication*: chọn **Key file authentication**. Ở trang *Authentication keys*, tạo cặp khoá tên `giaovien`.
+   - *File transfer* (gửi và thu bài):
+     - *Source directory (remote)*: `%DOCUMENTS%\BaiLam`, thư mục học viên làm bài.
+     - *Destination directory (remote)*: `%DOCUMENTS%\BaiLam`, nơi chép đề.
+     - *Store collected files in*: ví dụ `E:\BaiThu`.
+     - *Group collected files*: **Store files in subdirectories**, *Grouping attribute 1* = **Device name**. Phải chọn
+       tên máy, vì nếu mọi máy cùng đăng nhập `admin` thì tách theo tên đăng nhập sẽ dồn bài vào một thư mục.
    - Bấm **Apply** để lưu.
 8. **Xuất cấu hình và khoá công khai** vào thư mục chia sẻ:
    ```powershell
@@ -100,9 +107,53 @@ thấy màn hình khoá.
 | Xả băng cả phòng (để cài phần mềm) | Ghi `exit` vào `C:\VeyonUpdate\ShadowDefender.txt`, rồi Reboot các máy hoặc chờ tối đa 30 phút |
 | Đóng băng lại | Ghi `enter` vào file đó. Máy đóng băng ngay, không cần khởi động lại |
 | Share một cửa sổ | Mũi tên ở nút Demo → **Select window...** → chọn cửa sổ → bấm Demo → bấm vào cửa sổ đó để đưa nó lên trước |
+| Share màn hình một học viên cho cả lớp | Bấm chọn **đúng 1 máy** → mũi tên ở nút Demo → **Share selected user's screen in fullscreen mode** (hoặc *in a window*). Bấm Demo lần nữa để dừng |
+| Phát đề | Nút **Distribute** → thêm file → chọn **Transfer and open file(s) with associated program** → thư mục đích `Documents/BaiLam/` (hoặc để trống) → **Start** |
+| Thu bài | Nút **Collect** → kiểm tra thư mục và loại file (ví dụ `*.docx;*.pdf`) → **Start**. Bài nằm ở `E:\BaiThu\<ngày giờ>\<tên máy>\` |
+| Theo dõi kỹ vài máy | Nút **Spotlight** → chọn máy → **Add selected computers** (hoặc bấm chuột giữa vào ô máy). Chỉ giáo viên thấy |
+| Đổi tên phòng của một máy | Trên máy đó (đang xả băng), PowerShell admin: xem mục *Đổi tên phòng* bên dưới |
 
 Khi đang đóng băng, các cập nhật sẽ mất sau mỗi lần khởi động lại, nhưng máy sẽ tự chép lại. Muốn giữ hẳn thì xả
 băng, cho máy cập nhật xong rồi đóng băng lại.
+
+#### D. Giải thích các chức năng hay dùng
+
+**Gửi đề (Distribute)**
+- *Overwrite existing files*: ghi đè nếu máy học viên đã có file trùng tên. Nếu không tick, máy đó báo lỗi và không
+  nhận file. Cẩn thận khi gửi file trùng tên với bài học viên đang làm.
+- *Transfer only* / *Transfer and open file(s) with associated program* / *Transfer and open destination folder*: chỉ
+  chép; chép rồi mở file bằng chương trình mặc định; hoặc chép rồi mở thư mục chứa file.
+- *Destination directory on remote computers*: để trống thì dùng thư mục đã cấu hình; đường dẫn tương đối
+  (`Desktop/`, `Documents/BaiLam/`) tính từ `C:\Users\<học viên>`; đường dẫn tuyệt đối (`D:\BaiLam`) dùng nguyên.
+  Thư mục chưa có thì tự tạo.
+
+**Thu bài (Collect)**
+- *Source directory on remote computers*: thư mục lấy bài, cách ghi giống như trên. Để trống thì dùng cấu hình
+  (mặc định là Documents).
+- *File pattern*: loại file cần thu, ví dụ `*.docx;*.pdf`. Để trống thì thu tất cả (trừ `*.lnk`).
+- *Subfolder handling*: chỉ lấy file ở thư mục gốc, hoặc lấy cả thư mục con.
+- *Local destination directory*: nơi lưu trên máy giáo viên. Mỗi lần thu là một thư mục con theo ngày giờ.
+- Nếu học viên còn mở file, máy học viên sẽ nhắc lưu và đóng file trước khi thu.
+
+**Spotlight, Screenshots, Slideshow**: phóng to màn hình vài máy để giáo viên theo dõi kỹ (chỉ giáo viên thấy);
+xem lại ảnh chụp màn hình; tự động chuyển lần lượt qua từng máy. Trong Spotlight, nút *Update computers in realtime*
+cho hình cập nhật liên tục.
+
+**Đổi tên phòng** của một máy (tên phòng lưu riêng trên từng máy). Xả băng máy đó, rồi chạy trong PowerShell admin:
+```powershell
+& "C:\Program Files\Veyon\veyon-wcli.exe" config set NetworkDiscovery/Location "PM05"
+$f = "C:\ProgramData\VeyonUpdate\settings.json"
+$s = Get-Content $f -Raw | ConvertFrom-Json; $s.Location = "PM05"; $s | ConvertTo-Json | Set-Content $f
+Restart-Service VeyonService
+```
+Tên phải gõ giống hệt tên phòng của các máy khác. Mục phòng cũ trên Veyon Master sẽ tự biến mất sau khoảng 5 phút.
+
+**Khi gặp sự cố**
+- Demo chỉ xoay vòng: kiểm tra `Get-Service VeyonService` trên máy giáo viên phải là *Running*, và mạng phải là *Private*.
+- Máy không hiện trên Master: xem `C:\ProgramData\VeyonUpdate\sync.log` trên máy đó.
+- Cần log chi tiết: `veyon-wcli config set Logging/LogLevel 5`, khởi động lại dịch vụ, rồi xem
+  `C:\Windows\Temp\Veyon*.log` (log của máy học viên) hoặc `%TEMP%\VeyonMaster.log` (log của Master). Xong thì
+  đặt lại `Logging/LogLevel 3`.
 
 ### Build
 
