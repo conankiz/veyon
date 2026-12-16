@@ -158,6 +158,9 @@ private:
 	Feature::Uid m_trackedDemoClientFeatureUid{};
 	ComputerControlInterfaceList m_trackedDemoClients{};
 
+	// computers showing the screen of a user, which may be others than the ones passed to stopFeature()
+	ComputerControlInterfaceList m_userScreenDemoClients{};
+
 	Token m_demoAccessToken;
 
 	DemoConfiguration m_configuration;

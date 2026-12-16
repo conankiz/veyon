@@ -250,6 +250,15 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 
 		// start demo clients
 		auto userDemoControlInterfaces = computerControlInterfaces;
+
+		// while computers are selected, Veyon Master only passes the selected computers - i.e. just the
+		// one whose screen is to be shared - so show it on all computers instead, as the feature promises
+		if (m_userScreenDemoClients.isEmpty() &&
+			userDemoControlInterfaces == selectedComputerControlInterfaces)
+		{
+			userDemoControlInterfaces = master.filteredComputerControlInterfaces();
+		}
+
 		userDemoControlInterfaces.removeAll(demoServerInterface);
 
 		// never send a (potentially fullscreen) demo client to the master
@@ -269,6 +278,14 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 
 		controlFeature(feature == m_shareUserScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, demoClientArgs, userDemoControlInterfaces);
+
+		for (const auto& computerControlInterface : std::as_const(userDemoControlInterfaces))
+		{
+			if (m_userScreenDemoClients.contains(computerControlInterface) == false)
+			{
+				m_userScreenDemoClients.append(computerControlInterface);
+			}
+		}
 
 		controlFeature(m_demoClientWindowFeature.uid(), Operation::Start, demoClientArgs,
 					   {master.localSessionControlInterface().weakPointer()});
@@ -313,8 +330,20 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 		feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature ||
 		feature == m_shareUserScreenWindowFeature || feature == m_shareUserScreenFullScreenFeature)
 	{
-		controlFeature(m_demoClientFullScreenFeature.uid(), Operation::Stop, {}, computerControlInterfaces);
-		controlFeature(m_demoClientWindowFeature.uid(), Operation::Stop, {}, computerControlInterfaces);
+		// also stop the demo clients showing a user's screen which have been started on other computers
+		// than the ones passed (see startFeature())
+		auto demoClientControlInterfaces = computerControlInterfaces;
+		for (const auto& computerControlInterface : std::as_const(m_userScreenDemoClients))
+		{
+			if (demoClientControlInterfaces.contains(computerControlInterface) == false)
+			{
+				demoClientControlInterfaces.append(computerControlInterface);
+			}
+		}
+		m_userScreenDemoClients.clear();
+
+		controlFeature(m_demoClientFullScreenFeature.uid(), Operation::Stop, {}, demoClientControlInterfaces);
+		controlFeature(m_demoClientWindowFeature.uid(), Operation::Stop, {}, demoClientControlInterfaces);
 
 		controlFeature(m_demoClientWindowFeature.uid(), Operation::Stop, {},
 					   {master.localSessionControlInterface().weakPointer()});
