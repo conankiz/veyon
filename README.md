@@ -21,6 +21,7 @@ không phải build lại cả Veyon.
 | Share riêng một màn hình | Có sẵn trong Veyon: mũi tên ở nút Demo → chọn màn hình | — |
 | Share màn hình một học viên cho cả lớp | Đã sửa lỗi của Veyon gốc: khi đang chọn máy, màn hình học viên chỉ hiện trên máy giáo viên mà không tới các máy khác. Cũng sửa lỗi bộ phát Demo cũ còn sót chặn Demo toàn màn hình | [`plugins/demo`](plugins/demo) |
 | Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
+| Chặn Internet | Nút **Internet** → **Block Internet** / **Allow Internet**. Chọn máy trước thì chỉ chặn máy đó, không chọn thì chặn cả lớp. Dùng Windows Firewall chặn mọi địa chỉ ngoài mạng nội bộ, nên Veyon và mạng LAN vẫn chạy. Máy đóng băng khởi động lại sẽ được Master tự chặn lại | [`plugins/internetaccess`](plugins/internetaccess) |
 | Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 
 ### Triển khai mới
@@ -31,7 +32,8 @@ viên tên `GIAOVIEN` và phòng tên `Phong 1`. Nếu tên khác thì thay cho 
 Chuẩn bị:
 - Bộ cài chính thức `veyon-4.11.7.0-win64-setup.exe` (https://github.com/veyon/veyon/releases/tag/v4.11.7)
 - Gói `veyon-plugins-4.11.7-win64`, tải ở mục **Actions** của repo này (lần build mới nhất của workflow
-  *Windows: NetworkDiscovery and Demo plugins*). Gói gồm `networkdiscovery.dll`, `demo.dll`, `Sync-Veyon.ps1`,
+  *Windows: NetworkDiscovery, Demo and InternetAccess plugins*). Gói gồm `networkdiscovery.dll`, `demo.dll`,
+  `internetaccess.dll`, `Sync-Veyon.ps1`,
   `Install-VeyonAutoUpdate.ps1`, `CaiDat-MayHocVien.bat` và `HUONG-DAN.md`.
 
 #### A. Máy giáo viên (làm 1 lần)
@@ -47,7 +49,7 @@ Chuẩn bị:
 4. **Tạo thư mục chia sẻ** `C:\VeyonUpdate`: chuột phải → Properties → *Sharing* → *Advanced Sharing* → tick
    *Share this folder*, tên chia sẻ `VeyonUpdate` → *Permissions*: cho `veyonupdate` quyền **Read**. Ở tab
    *Security*, cũng thêm `veyonupdate` với quyền **Read**.
-5. **Chép vào `C:\VeyonUpdate`**: bộ cài `veyon-4.11.7.0-win64-setup.exe`, `networkdiscovery.dll`, `demo.dll`
+5. **Chép vào `C:\VeyonUpdate`**: bộ cài `veyon-4.11.7.0-win64-setup.exe`, `networkdiscovery.dll`, `demo.dll`, `internetaccess.dll`
    và `Sync-Veyon.ps1`.
 6. **Cài tự cập nhật cho máy giáo viên**. Bước này đồng thời cài plugin vào Veyon. Trong PowerShell admin, tại
    thư mục đã giải nén gói:
@@ -111,6 +113,7 @@ thấy màn hình khoá.
 | Phát đề | Nút **Distribute** → thêm file → chọn **Transfer and open file(s) with associated program** → thư mục đích `Documents/BaiLam/` (hoặc để trống) → **Start** |
 | Thu bài | Nút **Collect** → kiểm tra thư mục và loại file (ví dụ `*.docx;*.pdf`) → **Start**. Bài nằm ở `E:\BaiThu\<ngày giờ>\<tên máy>\` |
 | Theo dõi kỹ vài máy | Nút **Spotlight** → chọn máy → **Add selected computers** (hoặc bấm chuột giữa vào ô máy). Chỉ giáo viên thấy |
+| Chặn Internet (lướt web, xem video) | Chọn vài máy (hoặc không chọn máy nào = cả lớp) → nút **Internet** → **Block Internet**. Ô máy bị chặn có biểu tượng quả địa cầu đỏ. Mở lại: **Internet** → **Allow Internet** |
 | Đổi tên phòng của một máy | Trên máy đó (đang xả băng), PowerShell admin: xem mục *Đổi tên phòng* bên dưới |
 
 Khi đang đóng băng, các cập nhật sẽ mất sau mỗi lần khởi động lại, nhưng máy sẽ tự chép lại. Muốn giữ hẳn thì xả

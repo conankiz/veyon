@@ -56,7 +56,7 @@ Với domain, cũng có thể đặt `CaiDat-MayHocVien.bat` làm Startup Script
 
 | Muốn cập nhật | Làm gì |
 |---|---|
-| Plugin (tính năng mới) | Chép `networkdiscovery.dll` / `demo.dll` mới đè vào thư mục chia sẻ |
+| Plugin (tính năng mới) | Chép `networkdiscovery.dll` / `demo.dll` / `internetaccess.dll` mới đè vào thư mục chia sẻ |
 | Cấu hình | Xuất lại `veyon-config.json` vào thư mục chia sẻ |
 | Script tự cập nhật | Chép `Sync-Veyon.ps1` mới vào thư mục chia sẻ: các máy tự thay và chạy bản mới |
 | Phiên bản Veyon | Chép bộ cài mới vào, **kèm** `networkdiscovery.dll` build cho đúng phiên bản đó |
@@ -84,6 +84,29 @@ màn hình học viên chuyển sang màu đen với dòng "The demo is paused",
 Đưa cửa sổ lên trên cùng lại là học viên thấy tiếp. Vì vậy sau khi bấm Demo, hãy bấm vào cửa sổ cần share để
 đưa nó lên trước Veyon Master. Menu, hộp thoại của chính ứng dụng đang share thì không làm tạm dừng.
 Cả máy giáo viên và máy học viên đều phải có `demo.dll` mới.
+
+## Chặn Internet học viên
+
+Chép `internetaccess.dll` vào `C:\VeyonUpdate`. Các máy tự cập nhật như plugin khác; trên máy giáo viên tắt và mở
+lại Veyon Master. Thanh công cụ có thêm nút **Internet**:
+
+- Chặn cả lớp: không chọn máy nào → **Internet** → **Block Internet**.
+- Chặn vài học viên: bấm chọn các máy đó (giữ Ctrl để chọn nhiều) → **Internet** → **Block Internet**.
+- Mở lại: chọn máy (hoặc không chọn = cả lớp) → **Internet** → **Allow Internet**.
+
+Ô của máy đang bị chặn có biểu tượng quả địa cầu đỏ. Máy giáo viên không bao giờ bị chặn.
+
+Cách hoạt động: Veyon Server trên máy học viên (chạy quyền SYSTEM) thêm luật Windows Firewall tên
+`VeyonInternetBlock`, chặn kết nối ra mọi địa chỉ ngoài mạng nội bộ (10.x, 172.16-31.x, 192.168.x vẫn được
+phép). Vì vậy Veyon, thư mục chia sẻ và máy in trong LAN vẫn dùng được.
+
+Lưu ý:
+- Máy đang đóng băng mà khởi động lại thì luật firewall mất. Nếu Veyon Master đang mở, nó tự chặn lại máy đó
+  trong khoảng 10 giây sau khi máy kết nối. Nếu tắt Master rồi mở lại thì phải bấm Block Internet lại.
+- Windows Firewall phải đang bật (mặc định là bật).
+- Trang web đang mở có thể còn chạy thêm vài giây, các kết nối mới bị chặn ngay.
+- Nếu phòng máy truy cập Internet qua một proxy nằm trong LAN thì cách này không chặn được.
+- Gỡ tay trên một máy (PowerShell admin): `netsh advfirewall firewall delete rule name=VeyonInternetBlock`
 
 ## Xả băng / đóng băng Shadow Defender cho cả phòng
 

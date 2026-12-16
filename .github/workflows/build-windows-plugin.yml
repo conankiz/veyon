@@ -1,6 +1,6 @@
-name: "Windows: NetworkDiscovery and Demo plugins"
+name: "Windows: NetworkDiscovery, Demo and InternetAccess plugins"
 
-# Builds networkdiscovery.dll and demo.dll (window sharing) for the official Veyon Windows release (same version, MinGW-w64,
+# Builds networkdiscovery.dll, demo.dll (window sharing) and internetaccess.dll (block Internet) for the official Veyon Windows release (same version, MinGW-w64,
 # msvcrt) and checks that the official installation loads it. On tags the DLL and the deployment
 # scripts are attached to the GitHub release.
 on:
@@ -10,6 +10,7 @@ on:
     paths:
       - "plugins/networkdiscovery/**"
       - "plugins/demo/**"
+      - "plugins/internetaccess/**"
       - "tests/windows/**"
       - "tools/windows/**"
       - ".github/workflows/build-windows-plugin.yml"
@@ -17,6 +18,7 @@ on:
     paths:
       - "plugins/networkdiscovery/**"
       - "plugins/demo/**"
+      - "plugins/internetaccess/**"
       - "tests/windows/**"
       - "tools/windows/**"
       - ".github/workflows/build-windows-plugin.yml"
@@ -72,18 +74,19 @@ jobs:
         run: |
           # MSYS2's Qt defines _WIN32_WINNT itself: the redefinition must not fail the build
           sed -i 's/"-Wall;-Werror"/"-Wall"/' cmake/modules/SetDefaultTargetProperties.cmake
-          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)\nadd_subdirectory(plugins/demo)|' CMakeLists.txt
+          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)\nadd_subdirectory(plugins/demo)\nadd_subdirectory(plugins/internetaccess)|' CMakeLists.txt
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON -DWITH_CORE_ONLY=ON \
             -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
       - name: Build
         run: |
-          ninja -C build networkdiscovery demo
-          strip build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll
+          ninja -C build networkdiscovery demo internetaccess
+          strip build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll build/plugins/internetaccess/internetaccess.dll
           mkdir -p dist
-          cp build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll dist/
+          cp build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll build/plugins/internetaccess/internetaccess.dll dist/
           cp tools/windows/* dist/
           objdump -p dist/networkdiscovery.dll | grep "DLL Name"
           objdump -p dist/demo.dll | grep "DLL Name"
+          objdump -p dist/internetaccess.dll | grep "DLL Name"
       - name: Test window list for window sharing
         run: |
           g++ -std=c++17 -Wall -O1 tests/windows/DemoWindowListTest.cpp plugins/demo/DemoWindowList.cpp -o DemoWindowListTest.exe -ldwmapi
@@ -100,6 +103,7 @@ jobs:
           New-Item -ItemType Directory -Force C:\VeyonUpdate | Out-Null
           Copy-Item dist\networkdiscovery.dll C:\VeyonUpdate\
           Copy-Item dist\demo.dll C:\VeyonUpdate\
+          Copy-Item dist\internetaccess.dll C:\VeyonUpdate\
           & C:\Veyon\veyon-cli.exe config export C:\VeyonUpdate\veyon-config.json
           # public key as exported on the teacher computer
           & C:\Veyon\veyon-cli.exe authkeys create giaovien
@@ -115,6 +119,7 @@ jobs:
           if ((Get-FileHash C:\Veyon\plugins\demo.dll).Hash -ne (Get-FileHash dist\demo.dll).Hash) { throw "demo plugin not replaced" }
           $features = & C:\Veyon\veyon-cli.exe feature list 2>&1 | Out-String
           if ($features -notmatch "DemoWindow") { throw "window sharing feature missing" }
+          if ($features -notmatch "BlockInternet" -or $features -notmatch "AllowInternet") { throw "Internet features missing" }
           $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
           if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
           if ($config -notmatch "NetworkDiscovery/Location=Phong Test") { throw "per-computer location not applied" }
@@ -215,6 +220,41 @@ jobs:
           if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running" }
           Get-Content C:\ProgramData\VeyonUpdate\sync.log -Tail 6
           Write-Output "OK: self-update works"
+      # block/allow Internet through the Veyon Server (as SYSTEM) like Veyon Master does; the block lasts only a few seconds
+      - name: Test blocking Internet access
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cli = "C:\Veyon\veyon-cli.exe"
+          $rule = { netsh advfirewall firewall show rule name=VeyonInternetBlock | Out-String }
+          $online = { param($ip) $c = New-Object Net.Sockets.TcpClient; try { $c.ConnectAsync($ip, 443).Wait(4000) -and $c.Connected } catch { $false } finally { $c.Dispose() } }
+          if (-not (& $online "1.1.1.1")) { Write-Output "warning: runner cannot reach 1.1.1.1 even without block" }
+          # authenticate the CLI with a local key pair instead of a Windows logon
+          & $cli authkeys create citest | Out-Null
+          & $cli config set Authentication/Method 1
+          Restart-Service VeyonService
+          Start-Sleep 10
+          try {
+            & $cli feature start 127.0.0.1 BlockInternet
+            Start-Sleep 5
+            $shown = & $rule
+            Write-Output $shown
+            if ($LASTEXITCODE -ne 0 -or $shown -notmatch "1.0.0.0-9.255.255.255") { throw "firewall rule not created" }
+            if (& $online "1.1.1.1") { throw "Internet still reachable while blocked" }
+            # a second block keeps exactly the two rules (IPv4 + IPv6)
+            & $cli feature start 127.0.0.1 BlockInternet
+            Start-Sleep 5
+            $count = ([regex]::Matches((& $rule), "VeyonInternetBlock")).Count
+            if ($count -ne 2) { throw "expected 2 rules after blocking twice, got $count" }
+            & $cli feature start 127.0.0.1 AllowInternet
+            Start-Sleep 5
+            & $rule | Out-Null
+            if ($LASTEXITCODE -eq 0) { throw "firewall rule still present after allowing" }
+          } finally {
+            netsh advfirewall firewall delete rule name=VeyonInternetBlock | Out-Null
+          }
+          Get-Content C:\Windows\Temp\VeyonServer*.log -Tail 20 -ErrorAction SilentlyContinue
+          Write-Output "OK: blocking Internet works"
       - uses: actions/upload-artifact@v4
         with:
           name: veyon-plugins-${{ env.VEYON_VERSION }}-win64

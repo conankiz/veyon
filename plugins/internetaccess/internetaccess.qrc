@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/internetaccess" >
+        <file>internet.png</file>
+        <file>internet-block.png</file>
+        <file>internet-allow.png</file>
+    </qresource>
+</RCC>
