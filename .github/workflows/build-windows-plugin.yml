@@ -255,6 +255,8 @@ jobs:
           }
           Get-Content C:\Windows\Temp\VeyonServer*.log -Tail 20 -ErrorAction SilentlyContinue
           Write-Output "OK: blocking Internet works"
+          # the cleanup netsh call fails when the rule is already gone: don't use its exit code
+          exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: veyon-plugins-${{ env.VEYON_VERSION }}-win64
