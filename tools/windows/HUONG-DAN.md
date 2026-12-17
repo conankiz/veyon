@@ -97,8 +97,9 @@ lại Veyon Master. Thanh công cụ có thêm nút **Internet**:
 Ô của máy đang bị chặn có biểu tượng quả địa cầu đỏ. Máy giáo viên không bao giờ bị chặn.
 
 Cách hoạt động: Veyon Server trên máy học viên (chạy quyền SYSTEM) thêm luật Windows Firewall tên
-`VeyonInternetBlock`, chặn kết nối ra mọi địa chỉ ngoài mạng nội bộ (10.x, 172.16-31.x, 192.168.x vẫn được
-phép). Vì vậy Veyon, thư mục chia sẻ và máy in trong LAN vẫn dùng được.
+`VeyonInternetBlock`, chặn kết nối ra mọi địa chỉ ngoài mạng nội bộ. Vẫn được phép: 10.x, 172.16-31.x, 192.168.x, **dải mạng của
+chính máy đó** (tự nhận theo card mạng, ví dụ phòng dùng 200.200.205.x thì cả dải này được phép) và địa chỉ
+máy giáo viên đã gửi lệnh chặn. Vì vậy Veyon, thư mục chia sẻ và máy in trong LAN vẫn dùng được.
 
 Lưu ý:
 - Máy đang đóng băng mà khởi động lại thì luật firewall mất. Nếu Veyon Master đang mở, nó tự chặn lại máy đó

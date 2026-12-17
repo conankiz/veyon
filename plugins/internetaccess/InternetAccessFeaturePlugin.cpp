@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QNetworkInterface>
 #include <QProcess>
+#include <QTcpSocket>
 
 #include "ComputerControlInterface.h"
 #include "FeatureMessage.h"
@@ -17,15 +19,92 @@ constexpr auto NetshTimeout = 15000;
 
 const auto FirewallRuleName = QStringLiteral("VeyonInternetBlock");
 
+using IPv4Range = QPair<quint32, quint32>;
+
 // all IPv4 addresses except 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16,
 // 172.16.0.0/12, 192.168.0.0/16 and 224.0.0.0/3 (multicast/reserved)
-const auto BlockedIPv4Ranges = QStringLiteral(
-	"1.0.0.0-9.255.255.255,"
-	"11.0.0.0-126.255.255.255,"
-	"128.0.0.0-169.253.255.255,"
-	"169.255.0.0-172.15.255.255,"
-	"172.32.0.0-192.167.255.255,"
-	"192.169.0.0-223.255.255.255");
+const QList<IPv4Range>& publicIPv4Ranges()
+{
+	static const QList<IPv4Range> ranges{
+		{0x01000000, 0x09ffffff}, // 1.0.0.0-9.255.255.255
+		{0x0b000000, 0x7effffff}, // 11.0.0.0-126.255.255.255
+		{0x80000000, 0xa9fdffff}, // 128.0.0.0-169.253.255.255
+		{0xa9ff0000, 0xac0fffff}, // 169.255.0.0-172.15.255.255
+		{0xac200000, 0xc0a7ffff}, // 172.32.0.0-192.167.255.255
+		{0xc0a90000, 0xdfffffff}, // 192.169.0.0-223.255.255.255
+	};
+	return ranges;
+}
+
+QList<IPv4Range> subtractRange(const QList<IPv4Range>& ranges, IPv4Range excluded)
+{
+	QList<IPv4Range> result;
+	for (const auto& range : ranges)
+	{
+		if (excluded.second < range.first || excluded.first > range.second)
+		{
+			result.append(range);
+			continue;
+		}
+		if (excluded.first > range.first)
+		{
+			result.append({range.first, excluded.first - 1});
+		}
+		if (excluded.second < range.second)
+		{
+			result.append({excluded.second + 1, range.second});
+		}
+	}
+	return result;
+}
+
+// networks of this computer (e.g. a classroom LAN using public addresses like 200.200.205.0/24)
+// and the given addresses (the teacher computer) stay reachable
+[[maybe_unused]] QString blockedIPv4Ranges(const QList<QHostAddress>& allowedAddresses)
+{
+	auto ranges = publicIPv4Ranges();
+
+	for (const auto& networkInterface : QNetworkInterface::allInterfaces())
+	{
+		if (networkInterface.flags().testFlag(QNetworkInterface::IsUp) == false ||
+			networkInterface.flags().testFlag(QNetworkInterface::IsLoopBack))
+		{
+			continue;
+		}
+
+		for (const auto& entry : networkInterface.addressEntries())
+		{
+			const auto prefixLength = entry.prefixLength();
+			if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol || prefixLength < 16 || prefixLength > 32)
+			{
+				continue;
+			}
+			const auto mask = prefixLength == 0 ? 0 : quint32(0xffffffffu << (32 - prefixLength));
+			const auto network = entry.ip().toIPv4Address() & mask;
+			ranges = subtractRange(ranges, {network, network | ~mask});
+		}
+	}
+
+	for (const auto& address : allowedAddresses)
+	{
+		bool isIPv4 = false;
+		const auto ipv4 = address.toIPv4Address(&isIPv4);
+		if (isIPv4)
+		{
+			ranges = subtractRange(ranges, {ipv4, ipv4});
+		}
+	}
+
+	QStringList rangeStrings;
+	rangeStrings.reserve(ranges.size());
+	for (const auto& range : std::as_const(ranges))
+	{
+		rangeStrings.append(QStringLiteral("%1-%2").arg(QHostAddress(range.first).toString(),
+														QHostAddress(range.second).toString()));
+	}
+
+	return rangeStrings.join(QLatin1Char(','));
+}
 
 // global unicast IPv6
 const auto BlockedIPv6Ranges = QStringLiteral("2000::-3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
@@ -175,10 +254,19 @@ bool InternetAccessFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 													   const FeatureMessage& message)
 {
 	Q_UNUSED(server)
-	Q_UNUSED(messageContext)
 
 	if (message.featureUid() == m_blockFeature.uid())
 	{
+		// never cut off the computer controlling this one
+		if (const auto socket = qobject_cast<QTcpSocket*>(messageContext.ioDevice()); socket)
+		{
+			bool isIPv4 = false;
+			const auto peer = QHostAddress(socket->peerAddress().toIPv4Address(&isIPv4));
+			if (isIPv4 && m_allowedAddresses.contains(peer) == false)
+			{
+				m_allowedAddresses.append(peer);
+			}
+		}
 		setBlocked(applyBlock());
 		return true;
 	}
@@ -310,7 +398,9 @@ bool InternetAccessFeaturePlugin::applyBlock()
 	// rules have no effect while the firewall is off
 	QProcess::execute(QStringLiteral("netsh"), enableFirewallArguments());
 
-	const auto ipv4 = addRule(BlockedIPv4Ranges);
+	const auto ipv4Ranges = blockedIPv4Ranges(m_allowedAddresses);
+	vDebug() << "blocking" << ipv4Ranges;
+	const auto ipv4 = addRule(ipv4Ranges);
 	const auto ipv6 = addRule(BlockedIPv6Ranges);
 
 	if (ipv4 == false)

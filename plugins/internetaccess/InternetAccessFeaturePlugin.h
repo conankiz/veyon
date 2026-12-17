@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHostAddress>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
@@ -78,7 +79,7 @@ private:
 	void enforceBlock();
 	void setBlocked(bool blocked) const;
 
-	static bool applyBlock();
+	bool applyBlock();
 	static bool removeBlock();
 	static bool queryBlocked();
 
@@ -96,6 +97,7 @@ private:
 	// server side: cached firewall state (isFeatureActive() is polled frequently)
 	mutable bool m_stateQueried{false};
 	mutable bool m_blocked{false};
+	QList<QHostAddress> m_allowedAddresses;
 	// while blocked: keep Windows Firewall on and the rules in place, even if a user with
 	// administrator rights turns the firewall off or deletes the rules
 	mutable QTimer m_enforceTimer;
