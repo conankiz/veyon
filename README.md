@@ -21,7 +21,7 @@ không phải build lại cả Veyon.
 | Share riêng một màn hình | Có sẵn trong Veyon: mũi tên ở nút Demo → chọn màn hình | — |
 | Share màn hình một học viên cho cả lớp | Đã sửa lỗi của Veyon gốc: khi đang chọn máy, màn hình học viên chỉ hiện trên máy giáo viên mà không tới các máy khác. Cũng sửa lỗi bộ phát Demo cũ còn sót chặn Demo toàn màn hình | [`plugins/demo`](plugins/demo) |
 | Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
-| Chặn Internet | Nút **Internet** → **Block Internet** / **Allow Internet**. Chọn máy trước thì chỉ chặn máy đó, không chọn thì chặn cả lớp. Dùng Windows Firewall chặn mọi địa chỉ ngoài mạng nội bộ, nên Veyon và mạng LAN vẫn chạy. Máy đóng băng khởi động lại sẽ được Master tự chặn lại | [`plugins/internetaccess`](plugins/internetaccess) |
+| Chặn Internet | Nút **Internet** → **Block Internet** / **Allow Internet**. Chọn máy trước thì chỉ chặn máy đó, không chọn thì chặn cả lớp. Dùng Windows Firewall chặn mọi địa chỉ ngoài mạng nội bộ, nên Veyon và mạng LAN vẫn chạy. Tự bật lại firewall nếu học sinh tắt. Máy đóng băng khởi động lại sẽ được Master tự chặn lại | [`plugins/internetaccess`](plugins/internetaccess) |
 | Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 
 ### Triển khai mới

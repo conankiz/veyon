@@ -12,6 +12,7 @@
 namespace {
 
 constexpr auto ReapplyInterval = 10000;
+constexpr auto EnforceInterval = 5000;
 constexpr auto NetshTimeout = 15000;
 
 const auto FirewallRuleName = QStringLiteral("VeyonInternetBlock");
@@ -56,6 +57,12 @@ QString nameArgument()
 	return QStringLiteral("name=%1").arg(FirewallRuleName);
 }
 
+QStringList enableFirewallArguments()
+{
+	return {QStringLiteral("advfirewall"), QStringLiteral("set"), QStringLiteral("allprofiles"),
+			QStringLiteral("state"), QStringLiteral("on")};
+}
+
 bool addRule(const QString& remoteIps)
 {
 	return runNetsh({QStringLiteral("add"), QStringLiteral("rule"), nameArgument(),
@@ -97,6 +104,9 @@ InternetAccessFeaturePlugin::InternetAccessFeaturePlugin(QObject* parent) :
 {
 	m_reapplyTimer.setInterval(ReapplyInterval);
 	connect(&m_reapplyTimer, &QTimer::timeout, this, &InternetAccessFeaturePlugin::reapplyBlock);
+
+	m_enforceTimer.setInterval(EnforceInterval);
+	connect(&m_enforceTimer, &QTimer::timeout, this, &InternetAccessFeaturePlugin::enforceBlock);
 }
 
 
@@ -169,16 +179,14 @@ bool InternetAccessFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 
 	if (message.featureUid() == m_blockFeature.uid())
 	{
-		m_blocked = applyBlock();
-		m_stateQueried = true;
+		setBlocked(applyBlock());
 		return true;
 	}
 
 	if (message.featureUid() == m_allowFeature.uid())
 	{
 		removeBlock();
-		m_blocked = queryBlocked();
-		m_stateQueried = true;
+		setBlocked(queryBlocked());
 		return true;
 	}
 
@@ -198,8 +206,7 @@ bool InternetAccessFeaturePlugin::isFeatureActive(VeyonServerInterface& server, 
 
 	if (m_stateQueried == false)
 	{
-		m_blocked = queryBlocked();
-		m_stateQueried = true;
+		setBlocked(queryBlocked());
 	}
 
 	return m_blocked;
@@ -245,11 +252,63 @@ void InternetAccessFeaturePlugin::reapplyBlock()
 
 
 
+void InternetAccessFeaturePlugin::setBlocked(bool blocked) const
+{
+	m_blocked = blocked;
+	m_stateQueried = true;
+
+	if (blocked)
+	{
+		if (m_enforceTimer.isActive() == false)
+		{
+			m_enforceTimer.start();
+		}
+	}
+	else
+	{
+		m_enforceTimer.stop();
+	}
+}
+
+
+
+void InternetAccessFeaturePlugin::enforceBlock()
+{
+#ifdef Q_OS_WIN
+	if (m_blocked == false)
+	{
+		return;
+	}
+
+	// asynchronous, so the server's event loop (screen updates etc.) isn't blocked
+	auto firewall = new QProcess(this);
+	connect(firewall, &QProcess::finished, firewall, &QObject::deleteLater);
+	firewall->start(QStringLiteral("netsh"), enableFirewallArguments());
+
+	auto query = new QProcess(this);
+	connect(query, &QProcess::finished, this, [this, query](int exitCode) {
+		query->deleteLater();
+		if (m_blocked && exitCode != 0)
+		{
+			vWarning() << "Internet block rules were removed - adding them again";
+			applyBlock();
+		}
+	});
+	query->start(QStringLiteral("netsh"), {QStringLiteral("advfirewall"), QStringLiteral("firewall"),
+										   QStringLiteral("show"), QStringLiteral("rule"), nameArgument()});
+#endif
+}
+
+
+
 bool InternetAccessFeaturePlugin::applyBlock()
 {
 #ifdef Q_OS_WIN
 	// remove any previous rules first so the operation is idempotent
 	removeBlock();
+
+	// rules have no effect while the firewall is off
+	QProcess::execute(QStringLiteral("netsh"), enableFirewallArguments());
 
 	const auto ipv4 = addRule(BlockedIPv4Ranges);
 	const auto ipv6 = addRule(BlockedIPv6Ranges);

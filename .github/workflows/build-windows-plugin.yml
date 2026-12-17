@@ -246,6 +246,15 @@ jobs:
             Start-Sleep 5
             $count = ([regex]::Matches((& $rule), "VeyonInternetBlock")).Count
             if ($count -ne 2) { throw "expected 2 rules after blocking twice, got $count" }
+            # a user with administrator rights turns the firewall off and deletes the rules: both come back
+            netsh advfirewall set allprofiles state off | Out-Null
+            netsh advfirewall firewall delete rule name=VeyonInternetBlock | Out-Null
+            Start-Sleep 15
+            $profiles = netsh advfirewall show allprofiles state | Out-String
+            Write-Output $profiles
+            if ($profiles -match "State\s+OFF") { throw "firewall not turned on again" }
+            & $rule | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "deleted rules not added again" }
             & $cli feature start 127.0.0.1 AllowInternet
             Start-Sleep 5
             & $rule | Out-Null

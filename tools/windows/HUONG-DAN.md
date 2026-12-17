@@ -103,7 +103,8 @@ phép). Vì vậy Veyon, thư mục chia sẻ và máy in trong LAN vẫn dùng 
 Lưu ý:
 - Máy đang đóng băng mà khởi động lại thì luật firewall mất. Nếu Veyon Master đang mở, nó tự chặn lại máy đó
   trong khoảng 10 giây sau khi máy kết nối. Nếu tắt Master rồi mở lại thì phải bấm Block Internet lại.
-- Windows Firewall phải đang bật (mặc định là bật).
+- Khi bấm chặn, Veyon tự bật Windows Firewall. Trong lúc đang chặn, nếu học sinh tắt firewall hoặc xoá luật
+  thì cứ khoảng 5 giây máy tự bật lại firewall và thêm lại luật.
 - Trang web đang mở có thể còn chạy thêm vài giây, các kết nối mới bị chặn ngay.
 - Nếu phòng máy truy cập Internet qua một proxy nằm trong LAN thì cách này không chặn được.
 - Gỡ tay trên một máy (PowerShell admin): `netsh advfirewall firewall delete rule name=VeyonInternetBlock`
