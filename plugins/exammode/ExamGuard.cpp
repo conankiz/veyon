@@ -7,6 +7,8 @@
 
 #ifdef _WIN32
 
+#include "ExamCountdown.h"
+
 #include <windows.h>
 #include <dwmapi.h>
 #include <tlhelp32.h>
@@ -29,7 +31,8 @@ constexpr auto CaptureDelay = 1000;
 constexpr auto CaptureTimeout = 10000;
 // a new window may take a moment to become the active one; those opened in the background are no violation
 constexpr auto ActivationTime = 1000;
-constexpr auto BrowserFileName = L"msedge.exe";
+constexpr auto EdgeFileName = L"msedge.exe";
+constexpr auto ChromeFileName = L"chrome.exe";
 
 class Handle
 {
@@ -114,13 +117,30 @@ std::vector<DWORD> examBrowserProcesses(const std::wstring& profileDirectory)
 	for (auto valid = snapshot.get() && Process32FirstW(snapshot.get(), &entry); valid;
 		 valid = Process32NextW(snapshot.get(), &entry))
 	{
-		if (lstrcmpiW(entry.szExeFile, BrowserFileName) == 0 &&
+		if ((lstrcmpiW(entry.szExeFile, EdgeFileName) == 0 || lstrcmpiW(entry.szExeFile, ChromeFileName) == 0) &&
 			isExamBrowser(entry.th32ProcessID, profileDirectory))
 		{
 			processes.push_back(entry.th32ProcessID);
 		}
 	}
 	return processes;
+}
+
+std::wstring installedProgram(const std::wstring& relativePath)
+{
+	for (const auto variable : {L"ProgramFiles(x86)", L"ProgramFiles"})
+	{
+		wchar_t directory[MAX_PATH]{};
+		if (GetEnvironmentVariableW(variable, directory, MAX_PATH) > 0)
+		{
+			const auto path = std::wstring(directory) + relativePath;
+			if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+			{
+				return path;
+			}
+		}
+	}
+	return {};
 }
 
 bool isKeyDown(int key)
@@ -550,21 +570,16 @@ bool ExamGuard::isSupported()
 
 
 
-std::wstring ExamGuard::browserPath()
+std::wstring ExamGuard::edgePath()
 {
-	for (const auto variable : {L"ProgramFiles(x86)", L"ProgramFiles"})
-	{
-		wchar_t directory[MAX_PATH]{};
-		if (GetEnvironmentVariableW(variable, directory, MAX_PATH) > 0)
-		{
-			const auto path = std::wstring(directory) + L"\\Microsoft\\Edge\\Application\\" + BrowserFileName;
-			if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
-			{
-				return path;
-			}
-		}
-	}
-	return {};
+	return installedProgram(std::wstring(L"\\Microsoft\\Edge\\Application\\") + EdgeFileName);
+}
+
+
+
+std::wstring ExamGuard::chromePath()
+{
+	return installedProgram(std::wstring(L"\\Google\\Chrome\\Application\\") + ChromeFileName);
 }
 
 
@@ -601,10 +616,13 @@ void ExamGuard::run()
 
 	Enforcer enforcer(m_profileDirectory, m_trustedDirectory, m_violations);
 
+	ExamCountdown countdown;
+
 	// low-level hooks are called through the message queue of this thread
 	while (m_stop == false)
 	{
 		m_browserRunning = enforcer.enforce();
+		countdown.update(m_remainingTime);
 
 		const auto end = GetTickCount64() + EnforceInterval;
 		for (auto now = GetTickCount64(); now < end; now = GetTickCount64())
@@ -648,7 +666,14 @@ bool ExamGuard::isSupported()
 
 
 
-std::wstring ExamGuard::browserPath()
+std::wstring ExamGuard::edgePath()
+{
+	return {};
+}
+
+
+
+std::wstring ExamGuard::chromePath()
 {
 	return {};
 }

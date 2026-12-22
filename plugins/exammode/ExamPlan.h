@@ -12,15 +12,20 @@ struct ExamPlan
 	static constexpr auto MinimumDuration = 1;
 	static constexpr auto MaximumDuration = 8 * 60;
 	static constexpr auto DefaultDuration = 45;
+	static constexpr auto MaximumSubmissionTime = 60;
 
 	QUrl url{};
 	QStringList allowedSites{};
 	bool signInAllowed{false};
+	// Edge is used on computers without Chrome
+	bool useChrome{false};
 	int duration{DefaultDuration};
+	// set when the teacher ends the exam but leaves some time for submitting the answers
+	bool closeAtEnd{false};
 
 	bool isValid() const;
 
-	// filters for the URLAllowlist policy of Edge
+	// filters for the URLAllowlist policy of Edge and Chrome
 	QStringList allowlist() const;
 
 	QJsonObject toJson() const;

@@ -87,7 +87,7 @@ Cả máy giáo viên và máy học viên đều phải có `demo.dll` mới.
 
 ## Chế độ thi
 
-Học viên chỉ dùng được trang làm bài trong Microsoft Edge toàn màn hình. Máy giáo viên và máy học viên đều cần
+Học viên chỉ dùng được trang làm bài trong Microsoft Edge hoặc Google Chrome toàn màn hình. Máy giáo viên và máy học viên đều cần
 `exammode.dll`: chép vào thư mục chia sẻ `C:\VeyonUpdate`, các máy tự cập nhật khi khởi động hoặc trong vòng 30 phút.
 Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
 
@@ -96,21 +96,28 @@ Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
 3. *Other allowed websites*: những trang khác được phép mở, mỗi dòng một trang. Trang làm bài đã tự được phép.
    Nếu trong bài có phần hiện "bị chặn" (video, hình nhúng từ trang khác) thì thêm trang đó vào đây.
 4. Đánh dấu *Allow signing in with Google or Microsoft* nếu phải đăng nhập bằng tài khoản Google hoặc Microsoft.
-5. Đặt thời gian (*Duration*) rồi bấm **Start exam**.
+5. *Browser*: chọn Edge hoặc Chrome. Chrome phủ kín màn hình và không có nút X. Máy không có Chrome (hoặc Chrome chỉ
+   cài riêng cho một tài khoản Windows) thì dùng Edge. Trong Chrome không thấy thanh tab: trang nào mở thêm tab thì
+   chuyển qua lại bằng Ctrl+Tab.
+6. Đặt thời gian (*Duration*) rồi bấm **Start exam**.
 
 **Kết thúc**
-- **End exam**: đóng trang làm bài và mở khoá. Nhắc học viên nộp bài trước, phần chưa nộp sẽ mất.
+- **End exam**: chọn đóng ngay hoặc sau 1, 2, 5 phút để học viên kịp nộp. Đến lúc đó trang làm bài bị đóng và máy mở khoá,
+  phần chưa nộp sẽ mất. Máy học viên còn `exammode.dll` cũ thì luôn đóng ngay.
 - Hết giờ: máy tự mở khoá nhưng trang làm bài vẫn mở để học viên kịp nộp. Đóng trang bằng Alt+F4.
 - Mất mạng, tắt máy giáo viên hoặc khởi động lại máy học viên: máy vẫn khoá đến khi hết giờ.
   Riêng máy đang đóng băng Shadow Defender thì khởi động lại sẽ mất trạng thái thi và máy hết khoá: bấm lại
   **Start exam** cho máy đó.
 - Thêm giờ: bấm **Start exam** với cùng trang và số phút mới (tính từ lúc bấm). Bài đang làm không bị tải lại.
 
+**Đồng hồ đếm ngược**: hiện ở góc trên màn hình học viên trong suốt giờ thi, màu cam khi còn 5 phút, màu đỏ ở phút cuối.
+Đồng hồ tính theo *Duration* đã đặt, không lấy từ trang làm bài, nên đặt hai bên khớp nhau.
+
 **Dặn học viên không bấm nút X của Edge**: trang tự mở lại nhưng phần chưa nộp có thể mất và phải đăng nhập lại.
 
 **Tự chụp màn hình**: học viên mở được ứng dụng khác trong giờ thi thì Veyon Master chụp màn hình máy đó, rồi ứng dụng
 bị thu nhỏ sau khoảng 3 giây. Xem ảnh ở mục *Screenshots* (cạnh dưới cửa sổ Veyon Master). Veyon Master phải đang mở và
-đang hiện máy đó. Bấm phím bị chặn hoặc mở trang bị chặn trong Edge thì không chụp. Mỗi máy tối đa 1 ảnh mỗi 5 giây.
+đang hiện máy đó. Bấm phím bị chặn hoặc mở trang bị chặn thì không chụp. Mỗi máy tối đa 1 ảnh mỗi 5 giây.
 
 **Không chặn được**: Ctrl+Alt+Del (nhưng ứng dụng mở từ đó sẽ bị thu nhỏ), điện thoại, và tìm kiếm hoặc AI nằm
 trong chính trang được phép. Vì vậy đừng thêm `google.com` hay `bing.com` vào danh sách.

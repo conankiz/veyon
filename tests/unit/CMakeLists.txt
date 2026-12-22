@@ -65,6 +65,7 @@ if(WITH_TESTS)
 	#
 	add_executable(ExamModeTest
 		core/ExamModeTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamCountdown.cpp
 		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamGuard.cpp
 		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamPlan.cpp
 		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamSession.cpp

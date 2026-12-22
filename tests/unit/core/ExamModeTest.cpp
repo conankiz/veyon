@@ -74,11 +74,18 @@ private Q_SLOTS:
 		plan.url = ExamPlan::parseUrl(QStringLiteral("example.com/x?y=z"));
 		plan.allowedSites = QStringList{QStringLiteral("a.com"), QStringLiteral("b.com/c")};
 		plan.signInAllowed = true;
+		plan.useChrome = true;
+		plan.closeAtEnd = true;
 		plan.duration = 90;
 
 		const auto loaded = ExamPlan::fromJson(plan.toJson());
 		QVERIFY(loaded.isSameExam(plan));
 		QCOMPARE(loaded.duration, 90);
+		QVERIFY(loaded.closeAtEnd);
+
+		// the page has to be opened again in the other browser
+		plan.useChrome = false;
+		QVERIFY(loaded.isSameExam(plan) == false);
 	}
 
 	void restoresPreviousPolicies()

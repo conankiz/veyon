@@ -67,8 +67,17 @@ public:
 		return m_browserRunning;
 	}
 
+	// shown to the student if not negative
+	void setRemainingTime(int seconds)
+	{
+		m_remainingTime = seconds;
+	}
+
 	static bool isSupported();
-	static std::wstring browserPath();
+	// empty if not installed for all users
+	static std::wstring edgePath();
+	static std::wstring chromePath();
+
 	static void closeBrowser(const std::wstring& profileDirectory);
 
 	// makes the taskbar visible again if a guard could not do it, e.g. after a crash
@@ -80,6 +89,7 @@ private:
 	const std::wstring m_profileDirectory;
 	const std::wstring m_trustedDirectory;
 	ExamViolations& m_violations;
+	std::atomic<int> m_remainingTime{-1};
 	std::atomic<bool> m_stop{false};
 	std::atomic<bool> m_browserRunning{false};
 	std::thread m_thread;

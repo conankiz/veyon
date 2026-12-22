@@ -98,10 +98,11 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -O1 tests/windows/DemoWindowListTest.cpp plugins/demo/DemoWindowList.cpp -o DemoWindowListTest.exe -ldwmapi
           ./DemoWindowListTest.exe
-      - name: Test exam guard with Microsoft Edge
+      - name: Test exam guard with Microsoft Edge and Google Chrome
         run: |
-          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
+          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp plugins/exammode/ExamCountdown.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
           ./ExamGuardTest.exe
+          ./ExamGuardTest.exe chrome
       # install the official release silently and check that it loads the plugin
       - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
         shell: pwsh
@@ -163,10 +164,10 @@ jobs:
           $blocklist = { (Get-ItemProperty "$edge\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
           $browsers = { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
           $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log, C:\Windows\SystemTemp\Veyon*.log, "$env:TEMP\Veyon*.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "--- $_"; Get-Content $_ | Select-String "Exam|Screenshot|CRITICAL" | Select-Object -Last 30; Get-Content $_ -Tail 10 } | Out-Host; throw $message }
-          # opens a page in another Edge and waits for the title of the window; a blocked page has the host name as title
-          $openPage = { param($url, $title)
+          # opens a page in another browser and waits for the title of the window; a blocked page has the host name as title
+          $openPage = { param($url, $title, $program = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", $private = "--inprivate")
             $testProfile = "C:\EdgeTest-$([guid]::NewGuid().ToString('N'))"
-            $process = Start-Process "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" -PassThru -ArgumentList "--inprivate","--no-first-run","--user-data-dir=$testProfile",$url
+            $process = Start-Process $program -PassThru -ArgumentList $private,"--no-default-browser-check","--no-first-run","--user-data-dir=$testProfile",$url
             $seen = ""
             for ($i = 0; $i -lt 30 -and $seen -cnotmatch $title; $i++) { Start-Sleep 1; $process.Refresh(); $seen = $process.MainWindowTitle }
             Start-Sleep 2; $process.Refresh(); $seen = $process.MainWindowTitle
@@ -252,16 +253,51 @@ jobs:
           $masterLog = Get-Content "$env:TEMP\VeyonMaster*.log" | ForEach-Object { $_ -replace "\x1b\[[0-9;]*m" } | Where-Object { $_ -match "application opened" }
           $masterLog
           if (@($masterLog -match "screenshot size: *[1-9]").Count -lt 4) { throw "screen not captured on the computer of the student" }
-          # last screenshot for a look at it
-          $image = [Drawing.Bitmap]::new($file.FullName); $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
-          $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
-          $image.Dispose()
+          $showImage = { param($image)
+            $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
+            $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); $image.Dispose()
+            Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
+          }
+          & $showImage ([Drawing.Bitmap]::new($file.FullName))
           Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode
           & $waitFor { (& $blocklist) -eq "blocked.example" } 20 "previous policy not restored"
           if (Test-Path "$edge\URLAllowlist") { if ((Get-Item "$edge\URLAllowlist").ValueCount) { throw "allowlist left behind" } }
           & $waitFor { (& $browsers).Count -eq 0 } 10 "browser not closed"
+
+          # the same exam with Google Chrome
+          $chrome = "HKLM:\SOFTWARE\Policies\Google\Chrome"
+          $chromeBlocklist = { (Get-ItemProperty "$chrome\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
+          $chromes = { @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
+          if (& $chromeBlocklist) { throw "Chrome still restricted after the exam" }
+          New-Item -Force "$chrome\URLBlocklist" | Out-Null
+          Set-ItemProperty "$chrome\URLBlocklist" -Name 1 -Value "blocked.example"
+          # the runner may come with policies of its own
+          $chromePolicies = { (@(Get-Item $chrome) + @(Get-ChildItem -Recurse $chrome) | ForEach-Object { $key = $_; $key.GetValueNames() | ForEach-Object { "$($key.PSChildName)/$_=$($key.GetValue($_))" } } | Sort-Object) -join "; " }
+          $before = & $chromePolicies
+          & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":30,"useChrome":true}'
+          & $waitFor { (& $chromes).Count -eq 1 } 30 "Chrome not started"
+          (& $chromes).CommandLine
+          if ((& $chromeBlocklist) -ne "*" -or (& $blocklist) -ne "*") { throw "browsers not restricted" }
+          Start-Sleep 10
+          # for a look at it
+          $bounds = [Drawing.Rectangle]::new(0, 0, 1024, 768); $image = [Drawing.Bitmap]::new(1024, 768)
+          [Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Location, $bounds.Location, $bounds.Size)
+          & $showImage $image
+          $chromePath = (& $chromes)[0].ExecutablePath
+          & $openPage "https://example.com" "Example Domain" $chromePath "--incognito"
+          & $openPage "https://www.wikipedia.org" "^www.wikipedia.org" $chromePath "--incognito"
+          # time for submitting the answers
+          & $cli feature stop 127.0.0.1 ExamMode '{"duration":1}'
+          Start-Sleep 30
+          if ((& $chromes).Count -ne 1 -or (& $chromeBlocklist) -ne "*") { throw "exam closed too early" }
+          Start-Sleep 25
+          & $waitFor { (& $chromeBlocklist) -eq "blocked.example" -and (& $blocklist) -eq "blocked.example" } 20 "previous policies not restored"
+          & $waitFor { (& $chromes).Count -eq 0 } 10 "Chrome not closed"
+          $after = & $chromePolicies
+          Write-Output "Chrome policies before: $before" "Chrome policies after: $after"
+          if ($after -ne $before) { throw "previous policies of Chrome changed" }
 
           # without the teacher the computer is unlocked when the time is up; the page stays open
           & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":1}'
