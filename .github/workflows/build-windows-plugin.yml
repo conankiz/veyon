@@ -226,11 +226,6 @@ jobs:
           Start-Sleep 5
           & $screenshots | Format-Table Name, Length
           if ((& $screenshots).Count -ne 1) { throw "more than one screenshot for one application" }
-          Add-Type -AssemblyName System.Drawing
-          $image = [Drawing.Image]::FromFile((& $screenshots)[0].FullName)
-          $small = [Drawing.Bitmap]::new($image, 640, [int](640 * $image.Height / $image.Width))
-          $small.Save("$env:TEMP\s.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
-          Write-Output "IMG:$([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\s.jpg")))"
           Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode
