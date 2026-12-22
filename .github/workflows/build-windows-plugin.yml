@@ -267,6 +267,9 @@ jobs:
           if (& $chromeBlocklist) { throw "Chrome still restricted after the exam" }
           New-Item -Force "$chrome\URLBlocklist" | Out-Null
           Set-ItemProperty "$chrome\URLBlocklist" -Name 1 -Value "blocked.example"
+          # the runner may come with policies of its own
+          $chromePolicies = { (@(Get-Item $chrome) + @(Get-ChildItem -Recurse $chrome) | ForEach-Object { $key = $_; $key.GetValueNames() | ForEach-Object { "$($key.PSChildName)/$_=$($key.GetValue($_))" } } | Sort-Object) -join "; " }
+          $before = & $chromePolicies
           & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":30,"useChrome":true}'
           & $waitFor { (& $chromes).Count -eq 1 } 30 "Chrome not started"
           (& $chromes).CommandLine
@@ -283,7 +286,9 @@ jobs:
           & $cli feature stop 127.0.0.1 ExamMode
           & $waitFor { (& $chromeBlocklist) -eq "blocked.example" -and (& $blocklist) -eq "blocked.example" } 20 "previous policies not restored"
           & $waitFor { (& $chromes).Count -eq 0 } 10 "Chrome not closed"
-          if ((Get-Item $chrome).ValueCount) { throw "Chrome policies left behind" }
+          $after = & $chromePolicies
+          Write-Output "Chrome policies before: $before" "Chrome policies after: $after"
+          if ($after -ne $before) { throw "previous policies of Chrome changed" }
 
           # without the teacher the computer is unlocked when the time is up; the page stays open
           & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":1}'
