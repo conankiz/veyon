@@ -1,0 +1,125 @@
+// Checks ExamGuard with Microsoft Edge on a real Windows desktop: built and run by the Windows CI workflow.
+#include <windows.h>
+
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "../../plugins/exammode/ExamGuard.h"
+
+static int failures = 0;
+
+#define CHECK(condition) \
+	do { const bool ok = (condition); std::printf("%s line %d: %s\n", ok ? "ok    " : "FAILED", __LINE__, #condition); \
+		 if (!ok) { ++failures; } std::fflush(stdout); } while (0)
+
+static bool waitFor(const std::function<bool()>& condition, int seconds)
+{
+	for (int i = 0; i < seconds * 10; ++i)
+	{
+		if (condition())
+		{
+			return true;
+		}
+		Sleep(100);
+	}
+	return false;
+}
+
+static DWORD start(std::wstring commandLine)
+{
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	if (CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi) == FALSE)
+	{
+		return 0;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	return pi.dwProcessId;
+}
+
+static HWND findNotepad()
+{
+	return FindWindowW(L"Notepad", nullptr);
+}
+
+static std::wstring foregroundTitle()
+{
+	wchar_t title[256]{};
+	GetWindowTextW(GetForegroundWindow(), title, 255);
+	return title;
+}
+
+static bool isForegroundOf(DWORD processId)
+{
+	DWORD foregroundProcessId = 0;
+	GetWindowThreadProcessId(GetForegroundWindow(), &foregroundProcessId);
+	return processId != 0 && foregroundProcessId == processId;
+}
+
+// a key swallowed by the hook never becomes pressed
+static bool canPress(WORD key)
+{
+	INPUT input{};
+	input.type = INPUT_KEYBOARD;
+	input.ki.wVk = key;
+	SendInput(1, &input, sizeof(input));
+	Sleep(100);
+	const auto pressed = (GetAsyncKeyState(key) & 0x8000) != 0;
+	input.ki.dwFlags = KEYEVENTF_KEYUP;
+	SendInput(1, &input, sizeof(input));
+	Sleep(100);
+	return pressed;
+}
+
+int main()
+{
+	const std::wstring profile = L"C:\\ProgramData\\VeyonExamBrowser-Test";
+
+	start(L"notepad.exe");
+	CHECK(waitFor([]() { return findNotepad() && IsIconic(findNotepad()) == FALSE; }, 10));
+	CHECK(canPress(VK_F12));
+
+	const auto browser = ExamGuard::browserPath();
+	std::printf("browser: %ls\n", browser.c_str());
+	CHECK(browser.empty() == false);
+
+	auto guard = std::make_unique<ExamGuard>(profile, L"C:\\Veyon");
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
+	CHECK(guard->isBrowserRunning() == false);
+	CHECK(canPress(VK_F12) == false);
+	CHECK(canPress(VK_LWIN) == false);
+	CHECK(canPress('A'));
+
+	const auto processId = start(L"\"" + browser + L"\" --kiosk https://example.com --edge-kiosk-type=public-browsing "
+								 L"--kiosk-idle-timeout-minutes=0 --no-first-run --user-data-dir=" + profile);
+	CHECK(waitFor([&]() { return guard->isBrowserRunning(); }, 30));
+	CHECK(waitFor([&]() { return isForegroundOf(processId); }, 30));
+	Sleep(3000);
+	std::printf("foreground: %ls\n", foregroundTitle().c_str());
+
+	// switching to another application
+	ShowWindow(findNotepad(), SW_RESTORE);
+	SetForegroundWindow(findNotepad());
+	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 5));
+
+	ExamGuard::closeBrowser(profile);
+	CHECK(waitFor([&]() { return guard->isBrowserRunning() == false; }, 10));
+
+	guard.reset();
+	CHECK(canPress(VK_F12));
+	ShowWindow(findNotepad(), SW_RESTORE);
+	Sleep(1000);
+	CHECK(IsIconic(findNotepad()) == FALSE);
+	const auto taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+	std::printf("taskbar: %d\n", taskbar != nullptr);
+	CHECK(taskbar == nullptr || IsWindowVisible(taskbar));
+
+	PostMessageW(findNotepad(), WM_CLOSE, 0, 0);
+
+	std::printf("%d failures\n", failures);
+	return failures == 0 ? 0 : 1;
+}

@@ -19,7 +19,7 @@ thư mục chia sẻ, mọi máy sẽ tự cập nhật khi khởi động hoặ
 1. Trên máy giáo viên, tạo thư mục, ví dụ `C:\VeyonUpdate`, rồi chia sẻ với tên `VeyonUpdate`, quyền **Read**.
 2. Chép vào đó:
    - `veyon-4.11.7.0-win64-setup.exe` (bộ cài chính thức, tải từ https://github.com/veyon/veyon/releases)
-   - `networkdiscovery.dll` và `demo.dll` (tải gói `veyon-plugins-4.11.7-win64` ở mục Actions của repo này)
+   - `networkdiscovery.dll`, `demo.dll` và `exammode.dll` (tải gói `veyon-plugins-4.11.7-win64` ở mục Actions của repo này)
    - `Sync-Veyon.ps1`: để các máy tự lấy bản script mới
    - `veyon-config.json`: cấu hình xong trên máy giáo viên trong Veyon Configurator rồi xuất ra
      (`veyon-cli config export C:\VeyonUpdate\veyon-config.json`). Trong cấu hình nên đặt:
@@ -56,7 +56,7 @@ Với domain, cũng có thể đặt `CaiDat-MayHocVien.bat` làm Startup Script
 
 | Muốn cập nhật | Làm gì |
 |---|---|
-| Plugin (tính năng mới) | Chép `networkdiscovery.dll` / `demo.dll` mới đè vào thư mục chia sẻ |
+| Plugin (tính năng mới) | Chép `networkdiscovery.dll` / `demo.dll` / `exammode.dll` mới đè vào thư mục chia sẻ |
 | Cấu hình | Xuất lại `veyon-config.json` vào thư mục chia sẻ |
 | Script tự cập nhật | Chép `Sync-Veyon.ps1` mới vào thư mục chia sẻ: các máy tự thay và chạy bản mới |
 | Phiên bản Veyon | Chép bộ cài mới vào, **kèm** `networkdiscovery.dll` build cho đúng phiên bản đó |
@@ -84,6 +84,31 @@ màn hình học viên chuyển sang màu đen với dòng "The demo is paused",
 Đưa cửa sổ lên trên cùng lại là học viên thấy tiếp. Vì vậy sau khi bấm Demo, hãy bấm vào cửa sổ cần share để
 đưa nó lên trước Veyon Master. Menu, hộp thoại của chính ứng dụng đang share thì không làm tạm dừng.
 Cả máy giáo viên và máy học viên đều phải có `demo.dll` mới.
+
+## Chế độ thi
+
+Học viên chỉ dùng được trang làm bài trong Microsoft Edge toàn màn hình. Máy giáo viên và máy học viên đều cần
+`exammode.dll`: chép vào thư mục chia sẻ `C:\VeyonUpdate`, các máy tự cập nhật khi khởi động hoặc trong vòng 30 phút.
+Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
+
+1. Chọn các máy sẽ thi (không chọn máy nào là cả phòng), bấm **Start exam**.
+2. *Exam page*: dán địa chỉ trang làm bài. Các trang đã dùng được lưu lại trong danh sách.
+3. *Other allowed websites*: những trang khác được phép mở, mỗi dòng một trang. Trang làm bài đã tự được phép.
+   Nếu trong bài có phần hiện "bị chặn" (video, hình nhúng từ trang khác) thì thêm trang đó vào đây.
+4. Đánh dấu *Allow signing in with Google or Microsoft* nếu phải đăng nhập bằng tài khoản Google hoặc Microsoft.
+5. Đặt thời gian (*Duration*) rồi bấm **Start exam**.
+
+**Kết thúc**
+- **End exam**: đóng trang làm bài và mở khoá. Nhắc học viên nộp bài trước, phần chưa nộp sẽ mất.
+- Hết giờ: máy tự mở khoá nhưng trang làm bài vẫn mở để học viên kịp nộp. Đóng trang bằng Alt+F4.
+- Mất mạng, tắt máy giáo viên hoặc khởi động lại máy học viên: máy vẫn khoá đến khi hết giờ.
+- Thêm giờ: bấm **Start exam** với cùng trang và số phút mới (tính từ lúc bấm). Bài đang làm không bị tải lại.
+
+**Không chặn được**: Ctrl+Alt+Del (nhưng ứng dụng mở từ đó sẽ bị thu nhỏ), điện thoại, và tìm kiếm hoặc AI nằm
+trong chính trang được phép. Vì vậy đừng thêm `google.com` hay `bing.com` vào danh sách.
+
+Các ứng dụng khác chỉ bị thu nhỏ, không bị đóng, nên bài đang mở trong Word không mất. Nên thử trên 1 máy với đúng
+trang làm bài trước khi dùng cho cả phòng.
 
 ## Xả băng / đóng băng Shadow Defender cho cả phòng
 
