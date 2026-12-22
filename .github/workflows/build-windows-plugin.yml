@@ -162,7 +162,7 @@ jobs:
           $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
           $blocklist = { (Get-ItemProperty "$edge\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
           $browsers = { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
-          $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log | ForEach-Object { Get-Content $_ -Tail 40 }; throw $message }
+          $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log, C:\Windows\SystemTemp\Veyon*.log, "$env:TEMP\Veyon*.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "--- $_"; Get-Content $_ -Tail 60 } | Out-Host; throw $message }
           # opens a page in another Edge and waits for the title of the window; a blocked page has the host name as title
           $openPage = { param($url, $title)
             $testProfile = "C:\EdgeTest-$([guid]::NewGuid().ToString('N'))"
@@ -208,8 +208,9 @@ jobs:
           # Veyon Master takes a screenshot when another application is opened
           & $cli config set NetworkObjectDirectory/Plugin 14bacaaa-ebe5-449c-b881-5b382f952571
           & $cli config set Master/AutoSelectCurrentLocation true
+          # the current location is found by the host name of this computer
           & $cli networkobjects add location Room
-          & $cli networkobjects add computer Student 127.0.0.1 "" Room
+          & $cli networkobjects add computer Student $env:COMPUTERNAME "" Room
           $screenshots = { @(Get-ChildItem "$env:APPDATA\Screenshots\*.png" -ErrorAction SilentlyContinue) }
           $master = Start-Process C:\Veyon\veyon-master.exe -PassThru
           Start-Sleep 15
