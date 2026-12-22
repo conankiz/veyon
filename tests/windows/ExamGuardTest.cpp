@@ -108,17 +108,17 @@ int main()
 	CHECK(violations == 0);
 	ShowWindow(findNotepad(), SW_RESTORE);
 	SetForegroundWindow(findNotepad());
-	Sleep(2000);
+	Sleep(4000);
 	CHECK(violations == 1);
 	CHECK(IsIconic(findNotepad()) == FALSE);
-	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 5));
+	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 8));
 	CHECK(violations == 1);
 	// the guard looks at the windows every 250 ms and has to see it minimized first
 	Sleep(1000);
 	ShowWindow(findNotepad(), SW_RESTORE);
 	SetForegroundWindow(findNotepad());
 	CHECK(waitFor([&]() { return violations == 2; }, 2));
-	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 8));
 	Sleep(1000);
 
 	// a window which shows up behind the browser is minimized without being reported

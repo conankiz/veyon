@@ -24,7 +24,7 @@ constexpr auto ProcessCacheLifetime = 2000;
 // applications which have been open before are no violation
 constexpr auto StartupTime = 5000;
 // leaves the teacher's computer enough time to take a screenshot
-constexpr auto MinimizeDelay = 3000;
+constexpr auto MinimizeDelay = 5000;
 // a new window may take a moment to become the active one; those opened in the background are no violation
 constexpr auto ActivationTime = 1000;
 constexpr auto BrowserFileName = L"msedge.exe";

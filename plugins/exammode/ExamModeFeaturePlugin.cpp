@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QImage>
 #include <QMessageBox>
 #include <QPointer>
 
@@ -292,11 +293,49 @@ void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Point
 	// the pointer passed to feature plugins does not keep the interface alive
 	auto controlInterface = computerControlInterface.data();
 	QTimer::singleShot(ScreenshotDelay, controlInterface, [controlInterface]() {
-		if (controlInterface->hasValidFramebuffer())
-		{
-			Screenshot().take(controlInterface->weakPointer());
-		}
+		takeScreenshotOfContents(controlInterface, QDeadlineTimer(ScreenshotTimeout));
 	});
+}
+
+
+
+void ExamModeFeaturePlugin::takeScreenshotOfContents(ComputerControlInterface* computerControlInterface, QDeadlineTimer deadline)
+{
+	const auto valid = computerControlInterface->hasValidFramebuffer();
+
+	if (deadline.hasExpired() == false && (valid == false || isBlack(computerControlInterface->framebuffer())))
+	{
+		vDebug() << "waiting for screen contents," << deadline.remainingTime() << "ms left";
+		QTimer::singleShot(ScreenshotRetryInterval, computerControlInterface, [computerControlInterface, deadline]() {
+			takeScreenshotOfContents(computerControlInterface, deadline);
+		});
+		return;
+	}
+
+	if (valid)
+	{
+		Screenshot().take(computerControlInterface->weakPointer());
+	}
+}
+
+
+
+bool ExamModeFeaturePlugin::isBlack(const QImage& image)
+{
+	static constexpr auto Step = 16;
+
+	auto black = 0;
+	auto total = 0;
+	for (int y = 0; y < image.height(); y += Step)
+	{
+		for (int x = 0; x < image.width(); x += Step)
+		{
+			black += (image.pixel(x, y) & RGB_MASK) == 0 ? 1 : 0;
+			++total;
+		}
+	}
+
+	return black * 2 >= total;
 }
 
 

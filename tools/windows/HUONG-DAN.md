@@ -109,7 +109,7 @@ Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
 **Dặn học viên không bấm nút X của Edge**: trang tự mở lại nhưng phần chưa nộp có thể mất và phải đăng nhập lại.
 
 **Tự chụp màn hình**: học viên mở được ứng dụng khác trong giờ thi thì Veyon Master chụp màn hình máy đó, rồi ứng dụng
-bị thu nhỏ sau khoảng 3 giây. Xem ảnh ở mục *Screenshots* (cạnh dưới cửa sổ Veyon Master). Veyon Master phải đang mở và
+bị thu nhỏ sau khoảng 5 giây. Xem ảnh ở mục *Screenshots* (cạnh dưới cửa sổ Veyon Master). Veyon Master phải đang mở và
 đang hiện máy đó. Bấm phím bị chặn hoặc mở trang bị chặn trong Edge thì không chụp. Mỗi máy tối đa 1 ảnh mỗi 5 giây.
 
 **Không chặn được**: Ctrl+Alt+Del (nhưng ứng dụng mở từ đó sẽ bị thu nhỏ), điện thoại, và tìm kiếm hoặc AI nằm

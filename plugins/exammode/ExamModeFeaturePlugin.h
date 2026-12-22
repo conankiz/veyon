@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QHash>
 
@@ -96,8 +97,14 @@ private:
 	static constexpr auto ScreenshotDelay = 1000;
 	static constexpr auto MinimumScreenshotInterval = 5000;
 
+	// after Ctrl+Alt+Del the server sends a black screen until it captures the desktop again
+	static constexpr auto ScreenshotRetryInterval = 200;
+	static constexpr auto ScreenshotTimeout = 5000;
+
 	void showError(const ComputerControlInterface::Pointer& computerControlInterface, ExamSession::Error error);
 	void takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface);
+	static void takeScreenshotOfContents(ComputerControlInterface* computerControlInterface, QDeadlineTimer deadline);
+	static bool isBlack(const QImage& image);
 
 	static QString errorMessage(ExamSession::Error error);
 
