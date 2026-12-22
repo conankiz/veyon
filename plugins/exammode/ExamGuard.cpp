@@ -12,7 +12,7 @@
 #include <tlhelp32.h>
 #include <winternl.h>
 
-#include <algorithm>
+#include <iterator>
 #include <map>
 #include <vector>
 
@@ -21,6 +21,10 @@ namespace
 
 constexpr auto EnforceInterval = 250;
 constexpr auto ProcessCacheLifetime = 2000;
+// applications which have been open before are no violation
+constexpr auto StartupTime = 5000;
+// leaves the teacher's computer enough time to take a screenshot
+constexpr auto MinimizeDelay = 3000;
 constexpr auto BrowserFileName = L"msedge.exe";
 
 class Handle
@@ -247,9 +251,10 @@ private:
 class Enforcer
 {
 public:
-	Enforcer(const std::wstring& profileDirectory, const std::wstring& trustedDirectory) :
+	Enforcer(const std::wstring& profileDirectory, const std::wstring& trustedDirectory, std::atomic<int>& violations) :
 		m_profileDirectory(profileDirectory),
-		m_trustedDirectory(trustedDirectory)
+		m_trustedDirectory(trustedDirectory),
+		m_violations(violations)
 	{
 	}
 
@@ -266,12 +271,25 @@ public:
 		setTaskbarVisible(false);
 
 		m_browserWindow = nullptr;
+		m_now = now;
 		EnumWindows([](HWND hwnd, LPARAM self) -> BOOL {
 			reinterpret_cast<Enforcer*>(self)->visit(hwnd);
 			return TRUE;
 		}, reinterpret_cast<LPARAM>(this));
 
+		// a window which is minimized or closed and shows up again is another violation
+		for (auto it = m_minimizeTimes.begin(); it != m_minimizeTimes.end();)
+		{
+			it = isApplicationWindow(it->first) ? std::next(it) : m_minimizeTimes.erase(it);
+		}
+
 		const auto foreground = GetForegroundWindow();
+		const auto minimizeTime = m_minimizeTimes.find(foreground);
+		if (minimizeTime != m_minimizeTimes.end() && now < minimizeTime->second)
+		{
+			return m_browserProcesses.empty() == false;
+		}
+
 		const auto foregroundType = foreground ? type(foreground) : Type::Other;
 		if (foregroundType == Type::Other)
 		{
@@ -342,12 +360,25 @@ private:
 		}
 		else if (windowType == Type::Other && minimized == false)
 		{
-			ShowWindowAsync(hwnd, SW_MINIMIZE);
+			const auto isNew = m_minimizeTimes.count(hwnd) == 0;
+			if (isNew && m_now - m_startTime > StartupTime)
+			{
+				m_minimizeTimes[hwnd] = m_now + MinimizeDelay;
+				++m_violations;
+			}
+			else if (isNew || m_now >= m_minimizeTimes[hwnd])
+			{
+				ShowWindowAsync(hwnd, SW_MINIMIZE);
+			}
 		}
 	}
 
 	const std::wstring& m_profileDirectory;
 	const std::wstring& m_trustedDirectory;
+	std::atomic<int>& m_violations;
+	const ULONGLONG m_startTime{GetTickCount64()};
+	ULONGLONG m_now{0};
+	std::map<HWND, ULONGLONG> m_minimizeTimes;
 	std::map<DWORD, Type> m_processes;
 	std::vector<DWORD> m_browserProcesses;
 	ULONGLONG m_cacheTime{0};
@@ -358,9 +389,10 @@ private:
 
 
 
-ExamGuard::ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory) :
+ExamGuard::ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory, std::atomic<int>& violations) :
 	m_profileDirectory(toLower(std::move(profileDirectory))),
 	m_trustedDirectory(toLower(std::move(trustedDirectory)) + L"\\"),
+	m_violations(violations),
 	m_thread(&ExamGuard::run, this)
 {
 }
@@ -431,7 +463,7 @@ void ExamGuard::run()
 
 	const auto hook = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardHook, GetModuleHandleW(nullptr), 0);
 
-	Enforcer enforcer(m_profileDirectory, m_trustedDirectory);
+	Enforcer enforcer(m_profileDirectory, m_trustedDirectory, m_violations);
 
 	// low-level hooks are called through the message queue of this thread
 	while (m_stop == false)
@@ -460,9 +492,10 @@ void ExamGuard::run()
 
 #else
 
-ExamGuard::ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory) :
+ExamGuard::ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory, std::atomic<int>& violations) :
 	m_profileDirectory(std::move(profileDirectory)),
-	m_trustedDirectory(std::move(trustedDirectory))
+	m_trustedDirectory(std::move(trustedDirectory)),
+	m_violations(violations)
 {
 }
 

@@ -106,6 +106,10 @@ Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
   **Start exam** cho máy đó.
 - Thêm giờ: bấm **Start exam** với cùng trang và số phút mới (tính từ lúc bấm). Bài đang làm không bị tải lại.
 
+**Tự chụp màn hình**: học viên mở được ứng dụng khác trong giờ thi thì Veyon Master chụp màn hình máy đó, rồi ứng dụng
+bị thu nhỏ sau khoảng 3 giây. Xem ảnh ở mục *Screenshots* (cạnh dưới cửa sổ Veyon Master). Veyon Master phải đang mở và
+đang hiện máy đó. Bấm phím bị chặn hoặc mở trang bị chặn trong Edge thì không chụp. Mỗi máy tối đa 1 ảnh mỗi 5 giây.
+
 **Không chặn được**: Ctrl+Alt+Del (nhưng ứng dụng mở từ đó sẽ bị thu nhỏ), điện thoại, và tìm kiếm hoặc AI nằm
 trong chính trang được phép. Vì vậy đừng thêm `google.com` hay `bing.com` vào danh sách.
 

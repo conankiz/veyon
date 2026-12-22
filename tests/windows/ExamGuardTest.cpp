@@ -87,7 +87,8 @@ int main()
 	std::printf("browser: %ls\n", browser.c_str());
 	CHECK(browser.empty() == false);
 
-	auto guard = std::make_unique<ExamGuard>(profile, L"C:\\Veyon");
+	std::atomic<int> violations{0};
+	auto guard = std::make_unique<ExamGuard>(profile, L"C:\\Veyon", violations);
 	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
 	CHECK(guard->isBrowserRunning() == false);
 	CHECK(canPress(VK_F12) == false);
@@ -98,13 +99,20 @@ int main()
 								 L"--kiosk-idle-timeout-minutes=0 --no-first-run --user-data-dir=" + profile);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning(); }, 30));
 	CHECK(waitFor([&]() { return isForegroundOf(processId); }, 30));
-	Sleep(3000);
+	Sleep(6000);
 	std::printf("foreground: %ls\n", foregroundTitle().c_str());
 
-	// switching to another application
+	// switching to another application: it stays visible for a screenshot before it is minimized
+	CHECK(violations == 0);
 	ShowWindow(findNotepad(), SW_RESTORE);
 	SetForegroundWindow(findNotepad());
+	Sleep(2000);
+	CHECK(violations == 1);
+	CHECK(IsIconic(findNotepad()) == FALSE);
 	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 5));
+	CHECK(violations == 1);
+	ShowWindow(findNotepad(), SW_RESTORE);
+	CHECK(waitFor([&]() { return violations == 2; }, 2));
 
 	ExamGuard::closeBrowser(profile);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning() == false; }, 10));

@@ -315,7 +315,8 @@ void ExamSession::update()
 	if (m_guard == nullptr)
 	{
 		m_guard = std::make_unique<ExamGuard>(profileDirectory().toStdWString(),
-											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString());
+											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString(),
+											  m_violations);
 	}
 
 	if (m_guard->isBrowserRunning() == false &&

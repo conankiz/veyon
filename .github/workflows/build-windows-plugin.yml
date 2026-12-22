@@ -205,6 +205,27 @@ jobs:
           Start-Sleep 8
           if ((& $blocklist) -ne "*") { throw "exam ended by restart" }
 
+          # Veyon Master takes a screenshot when another application is opened
+          & $cli config set NetworkObjectDirectory/Plugin 14bacaaa-ebe5-449c-b881-5b382f952571
+          & $cli config set Master/AutoSelectCurrentLocation true
+          & $cli networkobjects add location Room
+          & $cli networkobjects add computer Student 127.0.0.1 "" Room
+          $screenshots = { @(Get-ChildItem "$env:APPDATA\Screenshots\*.png" -ErrorAction SilentlyContinue) }
+          $master = Start-Process C:\Veyon\veyon-master.exe -PassThru
+          Start-Sleep 15
+          if ((& $screenshots).Count -ne 0) { throw "screenshot without violation" }
+          $notepad = Start-Process notepad.exe -PassThru
+          & $waitFor { (& $screenshots).Count -ge 1 } 15 "no screenshot taken"
+          Start-Sleep 5
+          & $screenshots | Format-Table Name, Length
+          if ((& $screenshots).Count -ne 1) { throw "more than one screenshot for one application" }
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Image]::FromFile((& $screenshots)[0].FullName)
+          $small = [Drawing.Bitmap]::new($image, 640, [int](640 * $image.Height / $image.Width))
+          $small.Save("$env:TEMP\s.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+          Write-Output "IMG:$([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\s.jpg")))"
+          Stop-Process -Id $master.Id, $notepad.Id -Force
+
           & $cli feature stop 127.0.0.1 ExamMode
           & $waitFor { (& $blocklist) -eq "blocked.example" } 20 "previous policy not restored"
           if (Test-Path "$edge\URLAllowlist") { if ((Get-Item "$edge\URLAllowlist").ValueCount) { throw "allowlist left behind" } }

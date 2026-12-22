@@ -7,6 +7,7 @@
 #include "ExamModeConfiguration.h"
 #include "ExamModeDialog.h"
 #include "ExamModeFeaturePlugin.h"
+#include "Screenshot.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
 
@@ -144,32 +145,30 @@ bool ExamModeFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feat
 bool ExamModeFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
 												 const FeatureMessage& message)
 {
-	if (message.featureUid() != m_startExamFeature.uid() ||
-		message.command<FeatureCommand>() != FeatureCommand::ReportError)
+	if (message.featureUid() != m_startExamFeature.uid())
 	{
 		return false;
 	}
 
-	const auto error = errorMessage(static_cast<ExamSession::Error>(message.argument(Argument::Error).toInt()));
-	vWarning() << computerControlInterface << error;
-
-	if (VeyonCore::component() == VeyonCore::Component::Master)
+	switch (message.command<FeatureCommand>())
 	{
-		// one window for all computers
-		static QPointer<QMessageBox> messageBox;
-		if (messageBox.isNull())
+	case FeatureCommand::ReportError:
+		showError(computerControlInterface, static_cast<ExamSession::Error>(message.argument(Argument::Error).toInt()));
+		return true;
+
+	case FeatureCommand::ReportViolation:
+		vInfo() << "application opened during exam on" << computerControlInterface;
+		if (VeyonCore::component() == VeyonCore::Component::Master)
 		{
-			messageBox = new QMessageBox(QMessageBox::Warning, tr("Start exam"),
-										 tr("The exam could not be started on these computers:"), QMessageBox::Ok);
-			messageBox->setAttribute(Qt::WA_DeleteOnClose);
-			messageBox->setModal(false);
-			messageBox->show();
+			takeScreenshot(computerControlInterface);
 		}
-		messageBox->setInformativeText(messageBox->informativeText() +
-									   QStringLiteral("%1: %2\n").arg(computerControlInterface->computerName(), error));
+		return true;
+
+	default:
+		break;
 	}
 
-	return true;
+	return false;
 }
 
 
@@ -217,11 +216,81 @@ bool ExamModeFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 
 
 
+void ExamModeFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server, const MessageContext& messageContext)
+{
+	static constexpr auto ViolationsProperty = "examModeViolations";
+
+	const auto violations = m_session.violations();
+	const auto reportedViolations = messageContext.ioDevice()->property(ViolationsProperty);
+	if (reportedViolations.isValid() && reportedViolations.toInt() == violations)
+	{
+		return;
+	}
+
+	messageContext.ioDevice()->setProperty(ViolationsProperty, violations);
+
+	// earlier violations are not reported to new connections
+	if (reportedViolations.isValid())
+	{
+		server.sendFeatureMessageReply(messageContext,
+									   FeatureMessage{m_startExamFeature.uid(), FeatureCommand::ReportViolation});
+	}
+}
+
+
+
 bool ExamModeFeaturePlugin::isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const
 {
 	Q_UNUSED(server)
 
 	return featureUid == m_startExamFeature.uid() && m_session.isActive();
+}
+
+
+
+void ExamModeFeaturePlugin::showError(const ComputerControlInterface::Pointer& computerControlInterface, ExamSession::Error error)
+{
+	const auto text = errorMessage(error);
+	vWarning() << computerControlInterface << text;
+
+	if (VeyonCore::component() != VeyonCore::Component::Master)
+	{
+		return;
+	}
+
+	// one window for all computers
+	static QPointer<QMessageBox> messageBox;
+	if (messageBox.isNull())
+	{
+		messageBox = new QMessageBox(QMessageBox::Warning, tr("Start exam"),
+									 tr("The exam could not be started on these computers:"), QMessageBox::Ok);
+		messageBox->setAttribute(Qt::WA_DeleteOnClose);
+		messageBox->setModal(false);
+		messageBox->show();
+	}
+	messageBox->setInformativeText(messageBox->informativeText() +
+								   QStringLiteral("%1: %2\n").arg(computerControlInterface->computerName(), text));
+}
+
+
+
+void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface)
+{
+	auto& lastScreenshot = m_lastScreenshots[computerControlInterface->computer().networkObjectUid()];
+	if (lastScreenshot.isValid() && lastScreenshot.hasExpired(MinimumScreenshotInterval) == false)
+	{
+		return;
+	}
+	lastScreenshot.start();
+
+	// the pointer passed to feature plugins does not keep the interface alive
+	auto controlInterface = computerControlInterface.data();
+	QTimer::singleShot(ScreenshotDelay, controlInterface, [controlInterface]() {
+		if (controlInterface->hasValidFramebuffer())
+		{
+			Screenshot().take(controlInterface->weakPointer());
+		}
+	});
 }
 
 

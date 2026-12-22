@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QTimer>
 
+#include <atomic>
 #include <memory>
 
 #include "ExamPlan.h"
@@ -43,6 +44,12 @@ public:
 		return m_active;
 	}
 
+	// number of applications opened during exams since the start of the server
+	int violations() const
+	{
+		return m_violations;
+	}
+
 	static bool applyPolicies(QSettings& policies, QSettings& state, const QStringList& allowlist);
 	static void restorePolicies(QSettings& policies, QSettings& state);
 
@@ -65,5 +72,6 @@ private:
 	bool m_active{false};
 	QTimer m_timer;
 	QElapsedTimer m_browserStart;
+	std::atomic<int> m_violations{0};
 	std::unique_ptr<ExamGuard> m_guard;
 };

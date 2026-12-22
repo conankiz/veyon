@@ -14,8 +14,8 @@ class ExamGuard
 {
 public:
 	// the browser is recognized by its profile directory; windows of programs in trustedDirectory
-	// (Veyon itself) are left alone
-	ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory);
+	// (Veyon itself) are left alone; violations is increased for each other application which shows up
+	ExamGuard(std::wstring profileDirectory, std::wstring trustedDirectory, std::atomic<int>& violations);
 	~ExamGuard();
 
 	ExamGuard(const ExamGuard&) = delete;
@@ -38,6 +38,7 @@ private:
 
 	const std::wstring m_profileDirectory;
 	const std::wstring m_trustedDirectory;
+	std::atomic<int>& m_violations;
 	std::atomic<bool> m_stop{false};
 	std::atomic<bool> m_browserRunning{false};
 	std::thread m_thread;
