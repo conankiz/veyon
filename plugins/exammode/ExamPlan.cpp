@@ -86,6 +86,7 @@ QJsonObject ExamPlan::toJson() const
 		{QStringLiteral("SignInAllowed"), signInAllowed},
 		{QStringLiteral("UseChrome"), useChrome},
 		{QStringLiteral("Duration"), duration},
+		{QStringLiteral("CloseAtEnd"), closeAtEnd},
 	};
 }
 
@@ -98,6 +99,7 @@ ExamPlan ExamPlan::fromJson(const QJsonObject& json)
 	plan.signInAllowed = json[QStringLiteral("SignInAllowed")].toBool();
 	plan.useChrome = json[QStringLiteral("UseChrome")].toBool();
 	plan.duration = json[QStringLiteral("Duration")].toInt();
+	plan.closeAtEnd = json[QStringLiteral("CloseAtEnd")].toBool();
 
 	const auto sites = json[QStringLiteral("AllowedSites")].toArray();
 	for (const auto& site : sites)

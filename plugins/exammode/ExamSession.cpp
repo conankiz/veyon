@@ -147,7 +147,7 @@ void ExamSession::resume()
 		remainingTime(QDateTime::currentDateTimeUtc(), m_endTime, m_plan.duration) <= 0)
 	{
 		vInfo() << "cleaning up after an exam which is over";
-		finish();
+		expire();
 		ExamGuard::restoreDesktop();
 		return;
 	}
@@ -210,8 +210,33 @@ ExamSession::Error ExamSession::start(const ExamPlan& plan)
 
 
 
-void ExamSession::stop()
+void ExamSession::stop(int submissionTime)
 {
+	if (submissionTime > 0)
+	{
+		if (m_active)
+		{
+			m_plan.duration = qMin(submissionTime, ExamPlan::MaximumSubmissionTime);
+			m_plan.closeAtEnd = true;
+			setEndTime(QDateTime::currentDateTimeUtc().addSecs(qint64(m_plan.duration) * 60));
+			vInfo() << "exam will be closed at" << m_endTime;
+			update();
+			return;
+		}
+
+		if (m_plan.isValid())
+		{
+			// the time was up before, but the page is still open
+			QTimer::singleShot(qMin(submissionTime, ExamPlan::MaximumSubmissionTime) * 60 * 1000, this, [this]() {
+				if (m_active == false)
+				{
+					ExamGuard::closeBrowser(profileDirectory().toStdWString());
+				}
+			});
+			return;
+		}
+	}
+
 	if (m_active)
 	{
 		finish();
@@ -379,14 +404,26 @@ void ExamSession::finish()
 
 
 
+void ExamSession::expire()
+{
+	finish();
+
+	// otherwise the page stays open so that unsent answers are not lost
+	if (m_plan.closeAtEnd)
+	{
+		ExamGuard::closeBrowser(profileDirectory().toStdWString());
+	}
+}
+
+
+
 void ExamSession::update()
 {
 	const auto now = QDateTime::currentDateTimeUtc();
 	const auto remaining = remainingTime(now, m_endTime, m_plan.duration);
 	if (remaining <= 0)
 	{
-		// the page stays open so that unsent answers are not lost
-		finish();
+		expire();
 		return;
 	}
 	if (remaining < now.secsTo(m_endTime))
@@ -406,6 +443,8 @@ void ExamSession::update()
 											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString(),
 											  m_violations);
 	}
+
+	m_guard->setRemainingTime(static_cast<int>(remaining));
 
 	if (m_guard->isBrowserRunning() == false &&
 		(m_browserStart.isValid() == false || m_browserStart.hasExpired(BrowserStartTimeout)))

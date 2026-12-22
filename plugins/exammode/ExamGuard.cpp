@@ -7,6 +7,8 @@
 
 #ifdef _WIN32
 
+#include "ExamCountdown.h"
+
 #include <windows.h>
 #include <dwmapi.h>
 #include <tlhelp32.h>
@@ -614,10 +616,13 @@ void ExamGuard::run()
 
 	Enforcer enforcer(m_profileDirectory, m_trustedDirectory, m_violations);
 
+	ExamCountdown countdown;
+
 	// low-level hooks are called through the message queue of this thread
 	while (m_stop == false)
 	{
 		m_browserRunning = enforcer.enforce();
+		countdown.update(m_remainingTime);
 
 		const auto end = GetTickCount64() + EnforceInterval;
 		for (auto now = GetTickCount64(); now < end; now = GetTickCount64())

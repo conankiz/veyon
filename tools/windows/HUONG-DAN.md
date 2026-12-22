@@ -102,12 +102,16 @@ Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
 6. Đặt thời gian (*Duration*) rồi bấm **Start exam**.
 
 **Kết thúc**
-- **End exam**: đóng trang làm bài và mở khoá. Nhắc học viên nộp bài trước, phần chưa nộp sẽ mất.
+- **End exam**: chọn đóng ngay hoặc sau 1, 2, 5 phút để học viên kịp nộp. Đến lúc đó trang làm bài bị đóng và máy mở khoá,
+  phần chưa nộp sẽ mất. Máy học viên còn `exammode.dll` cũ thì luôn đóng ngay.
 - Hết giờ: máy tự mở khoá nhưng trang làm bài vẫn mở để học viên kịp nộp. Đóng trang bằng Alt+F4.
 - Mất mạng, tắt máy giáo viên hoặc khởi động lại máy học viên: máy vẫn khoá đến khi hết giờ.
   Riêng máy đang đóng băng Shadow Defender thì khởi động lại sẽ mất trạng thái thi và máy hết khoá: bấm lại
   **Start exam** cho máy đó.
 - Thêm giờ: bấm **Start exam** với cùng trang và số phút mới (tính từ lúc bấm). Bài đang làm không bị tải lại.
+
+**Đồng hồ đếm ngược**: hiện ở góc trên màn hình học viên trong suốt giờ thi, màu cam khi còn 5 phút, màu đỏ ở phút cuối.
+Đồng hồ tính theo *Duration* đã đặt, không lấy từ trang làm bài, nên đặt hai bên khớp nhau.
 
 **Dặn học viên không bấm nút X của Edge**: trang tự mở lại nhưng phần chưa nộp có thể mất và phải đăng nhập lại.
 

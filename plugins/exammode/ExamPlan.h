@@ -12,6 +12,7 @@ struct ExamPlan
 	static constexpr auto MinimumDuration = 1;
 	static constexpr auto MaximumDuration = 8 * 60;
 	static constexpr auto DefaultDuration = 45;
+	static constexpr auto MaximumSubmissionTime = 60;
 
 	QUrl url{};
 	QStringList allowedSites{};
@@ -19,6 +20,8 @@ struct ExamPlan
 	// Edge is used on computers without Chrome
 	bool useChrome{false};
 	int duration{DefaultDuration};
+	// set when the teacher ends the exam but leaves some time for submitting the answers
+	bool closeAtEnd{false};
 
 	bool isValid() const;
 

@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "../../plugins/exammode/ExamCountdown.h"
 #include "../../plugins/exammode/ExamGuard.h"
 
 static int failures = 0;
@@ -114,6 +115,22 @@ int main(int argc, char** argv)
 					  (GetWindowLongPtrW(GetForegroundWindow(), GWL_STYLE) & WS_CAPTION) != WS_CAPTION :
 					  IsZoomed(GetForegroundWindow()) != FALSE);
 
+	// the remaining time is shown above the exam page without taking the focus
+	CHECK(ExamCountdown::text(59) == L"00:59" && ExamCountdown::text(2700) == L"45:00" && ExamCountdown::text(3661) == L"1:01:01");
+	const auto countdown = FindWindowW(L"VeyonExamCountdown", nullptr);
+	CHECK(countdown && IsWindowVisible(countdown) == FALSE);
+	guard->setRemainingTime(290);
+	Sleep(1000);
+	CHECK(IsWindowVisible(countdown));
+	CHECK(isForegroundOf(processId));
+	RECT countdownRect{};
+	GetWindowRect(countdown, &countdownRect);
+	const auto screenDc = GetDC(nullptr);
+	const auto color = GetPixel(screenDc, countdownRect.left + 2, countdownRect.top + 2);
+	ReleaseDC(nullptr, screenDc);
+	std::printf("countdown: %ld,%ld color %06lx\n", countdownRect.left, countdownRect.top, color);
+	CHECK(GetRValue(color) > 150 && GetBValue(color) < 80);
+
 	// switching to another application: it stays visible for a screenshot before it is minimized
 	CHECK(violations.count() == 0);
 	ShowWindow(findNotepad(), SW_RESTORE);
@@ -146,6 +163,7 @@ int main(int argc, char** argv)
 	CHECK(waitFor([&]() { return guard->isBrowserRunning() == false; }, 10));
 
 	guard.reset();
+	CHECK(FindWindowW(L"VeyonExamCountdown", nullptr) == nullptr);
 	CHECK(canPress(VK_F12));
 	ShowWindow(findNotepad(), SW_RESTORE);
 	Sleep(1000);

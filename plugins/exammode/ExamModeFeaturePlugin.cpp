@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
+
 #include <QDateTime>
 #include <QDir>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
@@ -56,7 +59,9 @@ bool ExamModeFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation op
 
 	if (operation == Operation::Stop)
 	{
-		sendFeatureMessage(FeatureMessage{featureUid, FeatureCommand::StopExam}, computerControlInterfaces);
+		sendFeatureMessage(FeatureMessage{featureUid, FeatureCommand::StopExam}
+							   .addArgument(Argument::Duration, arguments.value(argToString(Argument::Duration)).toInt()),
+						   computerControlInterfaces);
 		return true;
 	}
 
@@ -121,12 +126,26 @@ bool ExamModeFeaturePlugin::startFeature(VeyonMasterInterface& master, const Fea
 
 	if (feature == m_stopExamFeature)
 	{
-		if (QMessageBox::question(master.mainWindow(), tr("End exam"),
-								  tr("The exam page will be closed on %1 computers and answers which have not been "
-									 "submitted will be lost. Do you want to end the exam?").arg(computerControlInterfaces.count()),
-								  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+		static constexpr std::array<int, 4> SubmissionTimes{0, 1, 2, 5};
+		static constexpr auto DefaultChoice = 2;
+
+		QStringList choices;
+		for (const auto minutes : SubmissionTimes)
 		{
-			controlFeature(m_startExamFeature.uid(), Operation::Stop, {}, computerControlInterfaces);
+			choices << (minutes == 0 ? tr("Now") : tr("In %1 minutes").arg(minutes));
+		}
+
+		auto accepted = false;
+		const auto choice = QInputDialog::getItem(master.mainWindow(), tr("End exam"),
+												  tr("The exam page will be closed on %1 computers and answers which have not been "
+													 "submitted by then will be lost. The students see the remaining time.\n\n"
+													 "When do you want to close the page?").arg(computerControlInterfaces.count()),
+												  choices, DefaultChoice, false, &accepted);
+		if (accepted)
+		{
+			controlFeature(m_startExamFeature.uid(), Operation::Stop,
+						   {{argToString(Argument::Duration), SubmissionTimes.at(choices.indexOf(choice))}},
+						   computerControlInterfaces);
 		}
 		return true;
 	}
@@ -215,7 +234,7 @@ bool ExamModeFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 	}
 
 	case FeatureCommand::StopExam:
-		m_session.stop();
+		m_session.stop(message.argument(Argument::Duration).toInt());
 		return true;
 
 	default:

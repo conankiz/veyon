@@ -67,6 +67,12 @@ public:
 		return m_browserRunning;
 	}
 
+	// shown to the student if not negative
+	void setRemainingTime(int seconds)
+	{
+		m_remainingTime = seconds;
+	}
+
 	static bool isSupported();
 	// empty if not installed for all users
 	static std::wstring edgePath();
@@ -83,6 +89,7 @@ private:
 	const std::wstring m_profileDirectory;
 	const std::wstring m_trustedDirectory;
 	ExamViolations& m_violations;
+	std::atomic<int> m_remainingTime{-1};
 	std::atomic<bool> m_stop{false};
 	std::atomic<bool> m_browserRunning{false};
 	std::thread m_thread;

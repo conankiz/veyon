@@ -100,7 +100,7 @@ jobs:
           ./DemoWindowListTest.exe
       - name: Test exam guard with Microsoft Edge and Google Chrome
         run: |
-          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
+          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp plugins/exammode/ExamCountdown.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
           ./ExamGuardTest.exe
           ./ExamGuardTest.exe chrome
       # install the official release silently and check that it loads the plugin
@@ -253,6 +253,12 @@ jobs:
           $masterLog = Get-Content "$env:TEMP\VeyonMaster*.log" | ForEach-Object { $_ -replace "\x1b\[[0-9;]*m" } | Where-Object { $_ -match "application opened" }
           $masterLog
           if (@($masterLog -match "screenshot size: *[1-9]").Count -lt 4) { throw "screen not captured on the computer of the student" }
+          $showImage = { param($image)
+            $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
+            $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); $image.Dispose()
+            Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
+          }
+          & $showImage ([Drawing.Bitmap]::new($file.FullName))
           Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode
@@ -278,12 +284,15 @@ jobs:
           # for a look at it
           $bounds = [Drawing.Rectangle]::new(0, 0, 1024, 768); $image = [Drawing.Bitmap]::new(1024, 768)
           [Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Location, $bounds.Location, $bounds.Size)
-          $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
-          $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
+          & $showImage $image
           $chromePath = (& $chromes)[0].ExecutablePath
           & $openPage "https://example.com" "Example Domain" $chromePath "--incognito"
           & $openPage "https://www.wikipedia.org" "^www.wikipedia.org" $chromePath "--incognito"
-          & $cli feature stop 127.0.0.1 ExamMode
+          # time for submitting the answers
+          & $cli feature stop 127.0.0.1 ExamMode '{"duration":1}'
+          Start-Sleep 30
+          if ((& $chromes).Count -ne 1 -or (& $chromeBlocklist) -ne "*") { throw "exam closed too early" }
+          Start-Sleep 25
           & $waitFor { (& $chromeBlocklist) -eq "blocked.example" -and (& $blocklist) -eq "blocked.example" } 20 "previous policies not restored"
           & $waitFor { (& $chromes).Count -eq 0 } 10 "Chrome not closed"
           $after = & $chromePolicies

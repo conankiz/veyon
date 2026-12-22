@@ -36,7 +36,8 @@ public:
 
 	void resume();
 	Error start(const ExamPlan& plan);
-	void stop();
+	// closes the page after the given time in minutes
+	void stop(int submissionTime);
 
 	bool isActive() const
 	{
@@ -65,6 +66,7 @@ private:
 
 	void setEndTime(const QDateTime& endTime);
 	void finish();
+	void expire();
 	void update();
 	void launchBrowser();
 	static QString browserPath(bool useChrome);
