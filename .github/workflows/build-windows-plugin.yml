@@ -1,6 +1,6 @@
-name: "Windows: NetworkDiscovery and Demo plugins"
+name: "Windows: NetworkDiscovery, Demo and ExamMode plugins"
 
-# Builds networkdiscovery.dll and demo.dll (window sharing) for the official Veyon Windows release (same version, MinGW-w64,
+# Builds networkdiscovery.dll, demo.dll (window sharing) and exammode.dll for the official Veyon Windows release (same version, MinGW-w64,
 # msvcrt) and checks that the official installation loads it. On tags the DLL and the deployment
 # scripts are attached to the GitHub release.
 on:
@@ -10,6 +10,7 @@ on:
     paths:
       - "plugins/networkdiscovery/**"
       - "plugins/demo/**"
+      - "plugins/exammode/**"
       - "tests/windows/**"
       - "tools/windows/**"
       - ".github/workflows/build-windows-plugin.yml"
@@ -17,6 +18,7 @@ on:
     paths:
       - "plugins/networkdiscovery/**"
       - "plugins/demo/**"
+      - "plugins/exammode/**"
       - "tests/windows/**"
       - "tools/windows/**"
       - ".github/workflows/build-windows-plugin.yml"
@@ -53,13 +55,20 @@ jobs:
             mingw-w64-x86_64-toolchain
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-5compat
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-lzo2
             mingw-w64-x86_64-libjpeg-turbo
             mingw-w64-x86_64-libpng
             mingw-w64-x86_64-zlib
             git
+      # required by QCA; no longer packaged for MINGW64 either
+      - name: Qt5Compat
+        run: |
+          version=$(pacman -Q mingw-w64-x86_64-qt6-base | sed 's/.* //; s/-.*//')
+          git clone --depth 1 --branch "v$version" https://github.com/qt/qt5compat.git /tmp/qt5compat
+          cmake -S /tmp/qt5compat -B /tmp/qt5compat/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=/mingw64
+          ninja -C /tmp/qt5compat/build install
       # QCA (headers and import library for veyon-core) is no longer packaged for MINGW64
       - name: QCA
         run: |
@@ -72,22 +81,27 @@ jobs:
         run: |
           # MSYS2's Qt defines _WIN32_WINNT itself: the redefinition must not fail the build
           sed -i 's/"-Wall;-Werror"/"-Wall"/' cmake/modules/SetDefaultTargetProperties.cmake
-          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)\nadd_subdirectory(plugins/demo)|' CMakeLists.txt
+          sed -i 's|^add_subdirectory(core)$|add_subdirectory(core)\nadd_subdirectory(plugins/networkdiscovery)\nadd_subdirectory(plugins/demo)\nadd_subdirectory(plugins/exammode)|' CMakeLists.txt
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_QT6=ON -DWITH_CORE_ONLY=ON \
             -DWITH_LTO=OFF -DWITH_PCH=OFF -DWITH_TESTS=OFF -DWITH_TRANSLATIONS=OFF -DWITH_WEBAPI=OFF
       - name: Build
         run: |
-          ninja -C build networkdiscovery demo
-          strip build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll
+          ninja -C build networkdiscovery demo exammode
+          strip build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll build/plugins/exammode/exammode.dll
           mkdir -p dist
-          cp build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll dist/
+          cp build/plugins/networkdiscovery/networkdiscovery.dll build/plugins/demo/demo.dll build/plugins/exammode/exammode.dll dist/
           cp tools/windows/* dist/
           objdump -p dist/networkdiscovery.dll | grep "DLL Name"
           objdump -p dist/demo.dll | grep "DLL Name"
+          objdump -p dist/exammode.dll | grep "DLL Name"
       - name: Test window list for window sharing
         run: |
           g++ -std=c++17 -Wall -O1 tests/windows/DemoWindowListTest.cpp plugins/demo/DemoWindowList.cpp -o DemoWindowListTest.exe -ldwmapi
           ./DemoWindowListTest.exe
+      - name: Test exam guard with Microsoft Edge
+        run: |
+          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi
+          ./ExamGuardTest.exe
       # install the official release silently and check that it loads the plugin
       - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
         shell: pwsh
@@ -100,6 +114,7 @@ jobs:
           New-Item -ItemType Directory -Force C:\VeyonUpdate | Out-Null
           Copy-Item dist\networkdiscovery.dll C:\VeyonUpdate\
           Copy-Item dist\demo.dll C:\VeyonUpdate\
+          Copy-Item dist\exammode.dll C:\VeyonUpdate\
           & C:\Veyon\veyon-cli.exe config export C:\VeyonUpdate\veyon-config.json
           # public key as exported on the teacher computer
           & C:\Veyon\veyon-cli.exe authkeys create giaovien
@@ -115,6 +130,7 @@ jobs:
           if ((Get-FileHash C:\Veyon\plugins\demo.dll).Hash -ne (Get-FileHash dist\demo.dll).Hash) { throw "demo plugin not replaced" }
           $features = & C:\Veyon\veyon-cli.exe feature list 2>&1 | Out-String
           if ($features -notmatch "DemoWindow") { throw "window sharing feature missing" }
+          if ($features -notmatch "ExamMode") { throw "exam mode feature missing" }
           $config = & C:\Veyon\veyon-cli.exe config list 2>&1 | Out-String
           if ($config -notmatch "NetworkDiscovery/Port=11500") { throw "plugin configuration missing" }
           if ($config -notmatch "NetworkDiscovery/Location=Phong Test") { throw "per-computer location not applied" }
@@ -137,6 +153,70 @@ jobs:
           if ((Get-Service VeyonService).Status -ne "Running") { throw "Veyon Service not running after update" }
           if ((Get-FileHash C:\Veyon\plugins\networkdiscovery.dll).Hash -ne (Get-FileHash C:\VeyonUpdate\networkdiscovery.dll).Hash) { throw "plugin in use was not updated" }
           Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
+      - name: Test exam mode with the official Veyon server
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cli = "C:\Veyon\veyon-cli.exe"
+          $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+          $blocklist = { (Get-ItemProperty "$edge\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
+          $browsers = { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
+          $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log | ForEach-Object { Get-Content $_ -Tail 40 }; throw $message }
+          # opens a page in another Edge and waits for the title of the window; a blocked page has the host name as title
+          $openPage = { param($url, $title)
+            $testProfile = "C:\EdgeTest-$([guid]::NewGuid().ToString('N'))"
+            $process = Start-Process "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" -PassThru -ArgumentList "--inprivate","--no-first-run","--user-data-dir=$testProfile",$url
+            $seen = ""
+            for ($i = 0; $i -lt 30 -and $seen -cnotmatch $title; $i++) { Start-Sleep 1; $process.Refresh(); $seen = $process.MainWindowTitle }
+            Start-Sleep 2; $process.Refresh(); $seen = $process.MainWindowTitle
+            Stop-Process -Id $process.Id -Force
+            Write-Output "$url -> $seen"
+            if ($seen -cnotmatch $title) { throw "unexpected page for $url" }
+          }
+          & $openPage "https://www.wikipedia.org" "^Wikipedia"
+          & $cli authkeys create exam
+          & $cli config set Authentication/Method 1
+          & $cli config set Logging/LogLevel 5
+          Restart-Service VeyonService
+          Start-Sleep 5
+          Get-Process veyon-server | Format-Table Id, SessionId
+          query user
+          # a policy of the school has to survive the exam
+          New-Item -Force "$edge\URLBlocklist" | Out-Null
+          Set-ItemProperty "$edge\URLBlocklist" -Name 1 -Value "blocked.example"
+
+          & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":30}'
+          & $waitFor { (& $blocklist) -eq "*" } 20 "exam not started"
+          if ((Get-ItemProperty "$edge\URLAllowlist")."1" -ne "example.com") { throw "exam page not allowed" }
+          & $waitFor { (& $browsers).Count -eq 1 } 30 "browser not started"
+          (& $browsers).CommandLine
+
+          # Edge itself has to follow the lists, also in InPrivate mode as used in kiosk mode
+          & $openPage "https://example.com" "Example Domain"
+          & $openPage "https://www.wikipedia.org" "^www.wikipedia.org"
+
+          # a closed browser is started again
+          Stop-Process -Id (& $browsers).ProcessId -Force
+          & $waitFor { (& $browsers).Count -eq 1 } 30 "browser not started again"
+
+          # the exam goes on after a restart
+          Restart-Service VeyonService -Force
+          Start-Sleep 8
+          if ((& $blocklist) -ne "*") { throw "exam ended by restart" }
+
+          & $cli feature stop 127.0.0.1 ExamMode
+          & $waitFor { (& $blocklist) -eq "blocked.example" } 20 "previous policy not restored"
+          if (Test-Path "$edge\URLAllowlist") { if ((Get-Item "$edge\URLAllowlist").ValueCount) { throw "allowlist left behind" } }
+          & $waitFor { (& $browsers).Count -eq 0 } 10 "browser not closed"
+
+          # without the teacher the computer is unlocked when the time is up; the page stays open
+          & $cli feature start 127.0.0.1 ExamMode '{"websiteUrl":"https://example.com","duration":1}'
+          & $waitFor { (& $browsers).Count -eq 1 } 30 "browser not started for the second exam"
+          & $waitFor { (& $blocklist) -eq "blocked.example" } 75 "computer not unlocked in time"
+          if ((& $browsers).Count -ne 1) { throw "exam page closed although answers may be unsent" }
+          & $cli feature stop 127.0.0.1 ExamMode
+          Write-Output "OK: exam mode works"
       - name: Test Shadow Defender control with a fake CmdTool
         shell: pwsh
         run: |

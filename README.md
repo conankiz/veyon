@@ -20,6 +20,7 @@ không phải build lại cả Veyon.
 | Share riêng một cửa sổ | Menu nút **Demo** có thêm **Select window...**: học viên chỉ thấy vùng của cửa sổ đã chọn, và vùng này tự đi theo khi cửa sổ di chuyển hay đổi kích thước. Khi cửa sổ bị thu nhỏ, bị đóng hoặc bị cửa sổ khác đè lên, học viên thấy màn hình "The demo is paused" | [`plugins/demo`](plugins/demo) (`DemoWindowList`) |
 | Share riêng một màn hình | Có sẵn trong Veyon: mũi tên ở nút Demo → chọn màn hình | — |
 | Share màn hình một học viên cho cả lớp | Đã sửa lỗi của Veyon gốc: khi đang chọn máy, màn hình học viên chỉ hiện trên máy giáo viên mà không tới các máy khác. Cũng sửa lỗi bộ phát Demo cũ còn sót chặn Demo toàn màn hình | [`plugins/demo`](plugins/demo) |
+| Chế độ thi | Nút **Start exam**: máy học viên chỉ còn trang làm bài trong Edge toàn màn hình, các trang và ứng dụng khác bị chặn. Tự mở khoá khi giáo viên bấm **End exam** hoặc khi hết giờ, kể cả lúc mất mạng | [`plugins/exammode`](plugins/exammode), [hướng dẫn](tools/windows/HUONG-DAN.md#chế-độ-thi) |
 | Tự động cập nhật | Tác vụ hẹn giờ chạy quyền SYSTEM trên từng máy, lấy bộ cài, plugin (`*.dll`), cấu hình, khoá công khai và chính script cập nhật từ thư mục chia sẻ `\\GIAOVIEN\VeyonUpdate` | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 | Xả băng / đóng băng Shadow Defender | Ghi `exit` hoặc `enter` vào `ShadowDefender.txt` trong thư mục chia sẻ, cả phòng sẽ tự xả băng hoặc đóng băng. Có chống khởi động lại liên tục | [`tools/windows`](tools/windows/HUONG-DAN.md) |
 
@@ -31,7 +32,7 @@ viên tên `GIAOVIEN` và phòng tên `Phong 1`. Nếu tên khác thì thay cho 
 Chuẩn bị:
 - Bộ cài chính thức `veyon-4.11.7.0-win64-setup.exe` (https://github.com/veyon/veyon/releases/tag/v4.11.7)
 - Gói `veyon-plugins-4.11.7-win64`, tải ở mục **Actions** của repo này (lần build mới nhất của workflow
-  *Windows: NetworkDiscovery and Demo plugins*). Gói gồm `networkdiscovery.dll`, `demo.dll`, `Sync-Veyon.ps1`,
+  *Windows: NetworkDiscovery, Demo and ExamMode plugins*). Gói gồm `networkdiscovery.dll`, `demo.dll`, `exammode.dll`, `Sync-Veyon.ps1`,
   `Install-VeyonAutoUpdate.ps1`, `CaiDat-MayHocVien.bat` và `HUONG-DAN.md`.
 
 #### A. Máy giáo viên (làm 1 lần)
@@ -47,8 +48,8 @@ Chuẩn bị:
 4. **Tạo thư mục chia sẻ** `C:\VeyonUpdate`: chuột phải → Properties → *Sharing* → *Advanced Sharing* → tick
    *Share this folder*, tên chia sẻ `VeyonUpdate` → *Permissions*: cho `veyonupdate` quyền **Read**. Ở tab
    *Security*, cũng thêm `veyonupdate` với quyền **Read**.
-5. **Chép vào `C:\VeyonUpdate`**: bộ cài `veyon-4.11.7.0-win64-setup.exe`, `networkdiscovery.dll`, `demo.dll`
-   và `Sync-Veyon.ps1`.
+5. **Chép vào `C:\VeyonUpdate`**: bộ cài `veyon-4.11.7.0-win64-setup.exe`, `networkdiscovery.dll`, `demo.dll`,
+   `exammode.dll` và `Sync-Veyon.ps1`.
 6. **Cài tự cập nhật cho máy giáo viên**. Bước này đồng thời cài plugin vào Veyon. Trong PowerShell admin, tại
    thư mục đã giải nén gói:
    ```powershell
@@ -158,7 +159,7 @@ Tên phải gõ giống hệt tên phòng của các máy khác. Mục phòng c�
 ### Build
 
 Workflow [`build-windows-plugin.yml`](.github/workflows/build-windows-plugin.yml) dùng MSYS2 MinGW64 để build
-`networkdiscovery.dll` và `demo.dll` cho đúng bản Veyon 4.11.7 chính thức, rồi kiểm tra trên Windows: bản
+`networkdiscovery.dll`, `demo.dll` và `exammode.dll` cho đúng bản Veyon 4.11.7 chính thức, rồi kiểm tra trên Windows: bản
 chính thức nạp được plugin, các script tự cập nhật và Shadow Defender chạy đúng, danh sách cửa sổ đúng. Tải
 gói `veyon-plugins-4.11.7-win64` ở trang Actions của từng lần build. Plugin chỉ chạy với đúng phiên bản Veyon
 đã dùng để build: khi nâng Veyon lên bản mới phải build lại (sửa `VEYON_VERSION` trong workflow).

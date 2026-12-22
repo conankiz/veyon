@@ -60,6 +60,30 @@ if(WITH_TESTS)
 
 	add_test(NAME NetworkDiscoveryTest COMMAND NetworkDiscoveryTest)
 
+	#
+	# ExamModeTest: URL filters, remaining time and restoring browser policies after an exam
+	#
+	add_executable(ExamModeTest
+		core/ExamModeTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamGuard.cpp
+		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamPlan.cpp
+		${CMAKE_SOURCE_DIR}/plugins/exammode/ExamSession.cpp
+	)
+
+	set_default_target_properties(ExamModeTest)
+	target_include_directories(ExamModeTest PRIVATE ${CMAKE_SOURCE_DIR}/plugins/exammode)
+
+	target_link_libraries(ExamModeTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		veyon-core
+	)
+
+	if(WIN32)
+		target_link_libraries(ExamModeTest PRIVATE dwmapi)
+	endif()
+
+	add_test(NAME ExamModeTest COMMAND ExamModeTest)
+
 endif()
 
 if(WITH_TESTS AND VEYON_BUILD_LINUX)

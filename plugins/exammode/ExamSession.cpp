@@ -1,0 +1,371 @@
+// SPDX-FileCopyrightText: 2026 Veyon Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QJsonDocument>
+#include <QSettings>
+
+#include "ExamGuard.h"
+#include "ExamSession.h"
+#include "PlatformCoreFunctions.h"
+#include "PlatformSessionFunctions.h"
+#include "PlatformUserFunctions.h"
+
+namespace
+{
+
+// only administrators can write to these keys
+class StateSettings : public QSettings
+{
+public:
+	StateSettings() :
+		QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Veyon Exam Mode"), QSettings::NativeFormat)
+	{
+	}
+};
+
+class PolicySettings : public QSettings
+{
+public:
+	PolicySettings() :
+		QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge"), QSettings::NativeFormat)
+	{
+	}
+};
+
+const auto PlanKey = QStringLiteral("Plan");
+const auto EndTimeKey = QStringLiteral("EndTime");
+const auto PreviousPoliciesKey = QStringLiteral("PreviousPolicies");
+const auto BlocklistKey = QStringLiteral("URLBlocklist");
+const auto AllowlistKey = QStringLiteral("URLAllowlist");
+const auto DeveloperToolsKey = QStringLiteral("DeveloperToolsAvailability");
+const auto SidebarKey = QStringLiteral("HubsSidebarEnabled");
+
+QStringList policyKeys(QSettings& policies)
+{
+	QStringList keys;
+	for (const auto& list : {BlocklistKey, AllowlistKey})
+	{
+		policies.beginGroup(list);
+		const auto entries = policies.childKeys();
+		policies.endGroup();
+		for (const auto& entry : entries)
+		{
+			keys << list + QLatin1Char('/') + entry;
+		}
+	}
+
+	for (const auto& key : {DeveloperToolsKey, SidebarKey})
+	{
+		if (policies.contains(key))
+		{
+			keys << key;
+		}
+	}
+
+	return keys;
+}
+
+void removePolicies(QSettings& policies)
+{
+	for (const auto& key : {BlocklistKey, AllowlistKey, DeveloperToolsKey, SidebarKey})
+	{
+		policies.remove(key);
+	}
+}
+
+}
+
+
+
+ExamSession::ExamSession(QObject* parent) :
+	QObject(parent),
+	m_timer(this)
+{
+	connect(&m_timer, &QTimer::timeout, this, &ExamSession::update);
+}
+
+
+
+ExamSession::~ExamSession() = default;
+
+
+
+void ExamSession::resume()
+{
+	if (ExamGuard::isSupported() == false)
+	{
+		return;
+	}
+
+	StateSettings state;
+	if (state.contains(PreviousPoliciesKey) == false)
+	{
+		return;
+	}
+
+	m_plan = ExamPlan::fromJson(QJsonDocument::fromJson(state.value(PlanKey).toString().toUtf8()).object());
+	m_endTime = QDateTime::fromString(state.value(EndTimeKey).toString(), Qt::ISODate);
+
+	if (m_plan.isValid() == false || m_endTime.isValid() == false ||
+		remainingTime(QDateTime::currentDateTimeUtc(), m_endTime, m_plan.duration) <= 0)
+	{
+		vInfo() << "cleaning up after an exam which is over";
+		finish();
+		ExamGuard::restoreDesktop();
+		return;
+	}
+
+	vInfo() << "resuming exam until" << m_endTime;
+	PolicySettings policies;
+	applyPolicies(policies, state, m_plan.allowlist());
+	m_active = true;
+	update();
+	m_timer.start(UpdateInterval);
+}
+
+
+
+ExamSession::Error ExamSession::start(const ExamPlan& plan)
+{
+	if (plan.isValid() == false)
+	{
+		return Error::InvalidPlan;
+	}
+
+	if (ExamGuard::isSupported() == false)
+	{
+		return Error::Unsupported;
+	}
+
+	if (ExamGuard::browserPath().empty())
+	{
+		return Error::BrowserNotFound;
+	}
+
+	// only the time changes: keep the page with the answers entered so far
+	const auto keepBrowser = m_active && m_plan.isSameExam(plan);
+
+	StateSettings state;
+	PolicySettings policies;
+	if (applyPolicies(policies, state, plan.allowlist()) == false)
+	{
+		if (m_active == false)
+		{
+			restorePolicies(policies, state);
+		}
+		return Error::PolicyNotWritable;
+	}
+
+	m_plan = plan;
+	m_active = true;
+	setEndTime(QDateTime::currentDateTimeUtc().addSecs(qint64(plan.duration) * 60));
+
+	if (keepBrowser == false)
+	{
+		ExamGuard::closeBrowser(profileDirectory().toStdWString());
+		m_browserStart.invalidate();
+	}
+
+	vInfo() << "exam started until" << m_endTime;
+
+	update();
+	m_timer.start(UpdateInterval);
+
+	return Error::None;
+}
+
+
+
+void ExamSession::stop()
+{
+	if (m_active)
+	{
+		finish();
+	}
+
+	ExamGuard::closeBrowser(profileDirectory().toStdWString());
+}
+
+
+
+bool ExamSession::applyPolicies(QSettings& policies, QSettings& state, const QStringList& allowlist)
+{
+	// never overwrite the backup with the policies of an exam
+	if (state.contains(PreviousPoliciesKey) == false)
+	{
+		QJsonObject previousPolicies;
+		const auto keys = policyKeys(policies);
+		for (const auto& key : keys)
+		{
+			previousPolicies[key] = QJsonValue::fromVariant(policies.value(key));
+		}
+
+		state.setValue(PreviousPoliciesKey, QString::fromUtf8(QJsonDocument(previousPolicies).toJson(QJsonDocument::Compact)));
+		state.sync();
+		if (state.status() != QSettings::NoError)
+		{
+			return false;
+		}
+	}
+
+	removePolicies(policies);
+	policies.setValue(BlocklistKey + QStringLiteral("/1"), QStringLiteral("*"));
+	for (int i = 0; i < allowlist.size(); ++i)
+	{
+		policies.setValue(QStringLiteral("%1/%2").arg(AllowlistKey).arg(i + 1), allowlist[i]);
+	}
+	policies.setValue(DeveloperToolsKey, 2);
+	policies.setValue(SidebarKey, 0);
+	policies.sync();
+
+	return policies.status() == QSettings::NoError;
+}
+
+
+
+void ExamSession::restorePolicies(QSettings& policies, QSettings& state)
+{
+	if (state.contains(PreviousPoliciesKey) == false)
+	{
+		return;
+	}
+
+	const auto previousPolicies = QJsonDocument::fromJson(state.value(PreviousPoliciesKey).toString().toUtf8()).object();
+
+	removePolicies(policies);
+	for (auto it = previousPolicies.begin(); it != previousPolicies.end(); ++it)
+	{
+		if (it.value().isString())
+		{
+			policies.setValue(it.key(), it.value().toString());
+		}
+		else
+		{
+			policies.setValue(it.key(), it.value().toInt());
+		}
+	}
+	policies.sync();
+
+	if (policies.status() == QSettings::NoError)
+	{
+		state.clear();
+		state.sync();
+	}
+}
+
+
+
+qint64 ExamSession::remainingTime(const QDateTime& now, const QDateTime& end, int durationMinutes)
+{
+	return qMin(now.secsTo(end), qint64(durationMinutes) * 60);
+}
+
+
+
+void ExamSession::setEndTime(const QDateTime& endTime)
+{
+	m_endTime = endTime;
+
+	StateSettings state;
+	state.setValue(PlanKey, QString::fromUtf8(QJsonDocument(m_plan.toJson()).toJson(QJsonDocument::Compact)));
+	state.setValue(EndTimeKey, m_endTime.toString(Qt::ISODate));
+}
+
+
+
+void ExamSession::finish()
+{
+	m_timer.stop();
+	m_active = false;
+	m_guard.reset();
+
+	StateSettings state;
+	PolicySettings policies;
+	restorePolicies(policies, state);
+
+	vInfo() << "exam finished";
+}
+
+
+
+void ExamSession::update()
+{
+	const auto now = QDateTime::currentDateTimeUtc();
+	const auto remaining = remainingTime(now, m_endTime, m_plan.duration);
+	if (remaining <= 0)
+	{
+		// the page stays open so that unsent answers are not lost
+		finish();
+		return;
+	}
+	if (remaining < now.secsTo(m_endTime))
+	{
+		setEndTime(now.addSecs(remaining));
+	}
+
+	if (VeyonCore::platform().sessionFunctions().currentSessionHasUser() == false)
+	{
+		m_guard.reset();
+		return;
+	}
+
+	if (m_guard == nullptr)
+	{
+		m_guard = std::make_unique<ExamGuard>(profileDirectory().toStdWString(),
+											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString());
+	}
+
+	if (m_guard->isBrowserRunning() == false &&
+		(m_browserStart.isValid() == false || m_browserStart.hasExpired(BrowserStartTimeout)))
+	{
+		launchBrowser();
+	}
+}
+
+
+
+void ExamSession::launchBrowser()
+{
+	m_browserStart.start();
+
+	// the session user can be unknown for a moment after logging on
+	const auto user = currentUser();
+	if (user.isEmpty())
+	{
+		return;
+	}
+
+	VeyonCore::platform().coreFunctions().runProgramAsUser(
+		QString::fromStdWString(ExamGuard::browserPath()),
+		{
+			QStringLiteral("--kiosk"),
+			m_plan.url.toString(QUrl::FullyEncoded),
+			QStringLiteral("--edge-kiosk-type=public-browsing"),
+			// otherwise the page is reset after 5 minutes without input
+			QStringLiteral("--kiosk-idle-timeout-minutes=0"),
+			QStringLiteral("--no-first-run"),
+			QStringLiteral("--user-data-dir=") + profileDirectory(),
+		},
+		user, {});
+}
+
+
+
+QString ExamSession::currentUser()
+{
+	return VeyonCore::platform().userFunctions().queryCurrentUserProperty(PlatformUserFunctions::UserProperty::LoginName);
+}
+
+
+
+QString ExamSession::profileDirectory()
+{
+	// parameters are passed unquoted, so the path must not contain spaces; the profile is created
+	// by the browser itself and thus belongs to the user
+	const auto user = QCryptographicHash::hash(currentUser().toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+	return QStringLiteral("%1\\VeyonExamBrowser-%2").arg(qEnvironmentVariable("ProgramData", QStringLiteral("C:\\ProgramData")),
+														 QString::fromLatin1(user));
+}
