@@ -3,6 +3,10 @@
 
 #pragma once
 
+#include <QElapsedTimer>
+#include <QHash>
+#include <QImage>
+
 #include "ExamSession.h"
 #include "FeatureProviderInterface.h"
 
@@ -18,7 +22,8 @@ public:
 		AllowedSites,
 		SignInAllowed,
 		Duration,
-		Error
+		Error,
+		Screenshot
 	};
 	Q_ENUM(Argument)
 
@@ -76,6 +81,8 @@ public:
 							  const MessageContext& messageContext,
 							  const FeatureMessage& message) override;
 
+	void sendAsyncFeatureMessages(VeyonServerInterface& server, const MessageContext& messageContext) override;
+
 	bool isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const override;
 
 private:
@@ -83,8 +90,17 @@ private:
 	{
 		StartExam,
 		StopExam,
-		ReportError
+		ReportError,
+		ReportViolation
 	};
+
+	// time until the application is visible in the framebuffer of the master
+	static constexpr auto ScreenshotDelay = 1000;
+	static constexpr auto MinimumScreenshotInterval = 5000;
+
+	void showError(const ComputerControlInterface::Pointer& computerControlInterface, ExamSession::Error error);
+	void takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface, const QByteArray& imageData);
+	static void saveScreenshot(const ComputerControlInterface::Pointer& computerControlInterface, QImage image);
 
 	static QString errorMessage(ExamSession::Error error);
 
@@ -93,4 +109,5 @@ private:
 	const FeatureList m_features;
 
 	ExamSession m_session;
+	QHash<QUuid, QElapsedTimer> m_lastScreenshots;
 };

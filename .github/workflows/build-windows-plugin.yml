@@ -100,7 +100,7 @@ jobs:
           ./DemoWindowListTest.exe
       - name: Test exam guard with Microsoft Edge
         run: |
-          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi
+          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
           ./ExamGuardTest.exe
       # install the official release silently and check that it loads the plugin
       - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
@@ -162,7 +162,7 @@ jobs:
           $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
           $blocklist = { (Get-ItemProperty "$edge\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
           $browsers = { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
-          $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log | ForEach-Object { Get-Content $_ -Tail 40 }; throw $message }
+          $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log, C:\Windows\SystemTemp\Veyon*.log, "$env:TEMP\Veyon*.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "--- $_"; Get-Content $_ | Select-String "Exam|Screenshot|CRITICAL" | Select-Object -Last 30; Get-Content $_ -Tail 10 } | Out-Host; throw $message }
           # opens a page in another Edge and waits for the title of the window; a blocked page has the host name as title
           $openPage = { param($url, $title)
             $testProfile = "C:\EdgeTest-$([guid]::NewGuid().ToString('N'))"
@@ -204,6 +204,59 @@ jobs:
           Restart-Service VeyonService -Force
           Start-Sleep 8
           if ((& $blocklist) -ne "*") { throw "exam ended by restart" }
+
+          # Veyon Master takes a screenshot when another application is opened
+          & $cli config set NetworkObjectDirectory/Plugin 14bacaaa-ebe5-449c-b881-5b382f952571
+          & $cli config set Master/AutoSelectCurrentLocation true
+          # the current location is found by the host name of this computer
+          & $cli networkobjects add location Room
+          & $cli networkobjects add computer Student $env:COMPUTERNAME "" Room
+          $screenshots = { @(Get-ChildItem "$env:APPDATA\Veyon\Screenshots\*.png" -ErrorAction SilentlyContinue) }
+          $master = Start-Process C:\Veyon\veyon-master.exe -PassThru
+          Start-Sleep 15
+          if ((& $screenshots).Count -ne 0) { throw "screenshot without violation" }
+          # programs started by this script stay in the background: activate it as if started by the student
+          Add-Type -Namespace Test -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command); [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr info); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr attributes); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr OpenDesktop(string name, uint flags, bool inherit, uint access); [DllImport("user32.dll")] public static extern bool SwitchDesktop(IntPtr desktop);'
+          $activate = { param($process)
+            [Test.Window]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [Test.Window]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
+            [Test.Window]::ShowWindow($process.MainWindowHandle, 9)
+            [Test.Window]::SetForegroundWindow($process.MainWindowHandle)
+          }
+          $notepad = Start-Process notepad.exe -PassThru
+          $notepad.WaitForInputIdle() | Out-Null
+          & $activate $notepad
+          & $waitFor { (& $screenshots).Count -ge 1 } 15 "no screenshot taken"
+          Start-Sleep 5
+          & $screenshots | Format-Table Name, Length
+          if ((& $screenshots).Count -ne 1) { throw "more than one screenshot for one application" }
+          # as with Ctrl+Alt+Del: Veyon Server sends a black screen when the desktop has been switched
+          Add-Type -AssemblyName System.Drawing
+          $desktop = [Test.Window]::OpenDesktop("Default", 0, $false, 0x10000000)
+          $otherDesktop = [Test.Window]::CreateDesktop("Other", [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
+          foreach ($count in 2..4) {
+            Start-Sleep 3
+            if (-not [Test.Window]::SwitchDesktop($otherDesktop)) { throw "desktop not switched" }
+            Start-Sleep 3
+            if (-not [Test.Window]::SwitchDesktop($desktop)) { throw "desktop not switched back" }
+            & $activate $notepad
+            & $waitFor { (& $screenshots).Count -ge $count } 15 "no screenshot taken after switching the desktop"
+            Start-Sleep 5
+            $file = & $screenshots | Sort-Object LastWriteTime | Select-Object -Last 1
+            $image = [Drawing.Bitmap]::new($file.FullName)
+            $black = 0; $total = 0
+            for ($y = 0; $y -lt $image.Height; $y += 16) { for ($x = 0; $x -lt $image.Width; $x += 16) { $total++; if (($image.GetPixel($x, $y).ToArgb() -band 0xffffff) -eq 0) { $black++ } } }
+            $image.Dispose()
+            Write-Output "$($file.Name): $black of $total pixels black"
+            if ($black * 2 -ge $total) { throw "black screenshot" }
+          }
+          $masterLog = Get-Content "$env:TEMP\VeyonMaster*.log" | ForEach-Object { $_ -replace "\x1b\[[0-9;]*m" } | Where-Object { $_ -match "application opened" }
+          $masterLog
+          if (@($masterLog -match "screenshot size: *[1-9]").Count -lt 4) { throw "screen not captured on the computer of the student" }
+          # last screenshot for a look at it
+          $image = [Drawing.Bitmap]::new($file.FullName); $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
+          $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
+          $image.Dispose()
+          Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode
           & $waitFor { (& $blocklist) -eq "blocked.example" } 20 "previous policy not restored"

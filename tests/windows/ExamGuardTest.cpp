@@ -87,7 +87,8 @@ int main()
 	std::printf("browser: %ls\n", browser.c_str());
 	CHECK(browser.empty() == false);
 
-	auto guard = std::make_unique<ExamGuard>(profile, L"C:\\Veyon");
+	ExamViolations violations;
+	auto guard = std::make_unique<ExamGuard>(profile, L"C:\\Veyon", violations);
 	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
 	CHECK(guard->isBrowserRunning() == false);
 	CHECK(canPress(VK_F12) == false);
@@ -98,13 +99,38 @@ int main()
 								 L"--kiosk-idle-timeout-minutes=0 --no-first-run --user-data-dir=" + profile);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning(); }, 30));
 	CHECK(waitFor([&]() { return isForegroundOf(processId); }, 30));
-	Sleep(3000);
+	Sleep(6000);
 	std::printf("foreground: %ls\n", foregroundTitle().c_str());
 
-	// switching to another application
+	CHECK(IsZoomed(GetForegroundWindow()));
+
+	// switching to another application: it stays visible for a screenshot before it is minimized
+	CHECK(violations.count() == 0);
 	ShowWindow(findNotepad(), SW_RESTORE);
 	SetForegroundWindow(findNotepad());
-	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 5));
+	Sleep(2000);
+	CHECK(violations.count() == 1);
+	const auto screen = violations.screen();
+	std::printf("screen: %dx%d\n", screen.width, screen.height);
+	CHECK(screen.width == GetSystemMetrics(SM_CXVIRTUALSCREEN) && screen.height == GetSystemMetrics(SM_CYVIRTUALSCREEN));
+	CHECK(screen.pixels.size() == static_cast<size_t>(screen.width) * screen.height);
+	CHECK(IsIconic(findNotepad()) == FALSE);
+	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 8));
+	CHECK(violations.count() == 1);
+	// the guard looks at the windows every 250 ms and has to see it minimized first
+	Sleep(1000);
+	ShowWindow(findNotepad(), SW_RESTORE);
+	SetForegroundWindow(findNotepad());
+	CHECK(waitFor([&]() { return violations.count() == 2; }, 4));
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 8));
+	Sleep(1000);
+
+	// a window which shows up behind the browser is minimized without being reported
+	ShowWindow(findNotepad(), SW_SHOWNOACTIVATE);
+	CHECK(isForegroundOf(processId));
+	Sleep(500);
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
+	CHECK(violations.count() == 2);
 
 	ExamGuard::closeBrowser(profile);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning() == false; }, 10));

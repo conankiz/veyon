@@ -24,7 +24,7 @@ for them. C++17/Qt 5+6, tabs, no exceptions.
   - `ExamPlan` (URL filters), `ExamSession` (server: time, registry policies, resume), `ExamGuard` (Win32 thread:
     keyboard hook, other windows), `ExamModeDialog`, `ExamModeFeaturePlugin`
   - state in `HKLM\SOFTWARE\Veyon Exam Mode`; CLI `feature start HOST ExamMode '{"websiteUrl":"...","duration":45}'`
-  - next: screenshot when a student tries to leave the exam (`Screenshot().take()` in the master)
+  - another application: `ExamGuard` counts it, `sendAsyncFeatureMessages()` reports it, the master takes a `Screenshot`
 
 ## Build and test
 - `.github/workflows/build-windows-plugin.yml` builds the plugins for the official release and tests them on Windows

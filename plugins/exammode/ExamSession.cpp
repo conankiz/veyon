@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QImage>
 #include <QJsonDocument>
 #include <QSettings>
 
@@ -276,6 +278,35 @@ void ExamSession::setEndTime(const QDateTime& endTime)
 
 
 
+QByteArray ExamSession::screenshot()
+{
+	const auto violation = m_violations.count();
+	if (m_screenshotViolation != violation)
+	{
+		m_screenshotViolation = violation;
+		m_screenshot.clear();
+
+		const auto screen = m_violations.screen();
+		if (screen.pixels.empty() == false)
+		{
+			QImage image(reinterpret_cast<const uchar*>(screen.pixels.data()), screen.width, screen.height,
+						 screen.width * int(sizeof(uint32_t)), QImage::Format_RGB32);
+			do
+			{
+				QBuffer buffer(&m_screenshot);
+				buffer.open(QIODevice::WriteOnly | QIODevice::Truncate);
+				image.save(&buffer, "PNG", 50);
+				image = image.scaled(image.size() / 2, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+			}
+			while (m_screenshot.size() > MaximumScreenshotSize);
+		}
+	}
+
+	return m_screenshot;
+}
+
+
+
 void ExamSession::finish()
 {
 	m_timer.stop();
@@ -315,7 +346,8 @@ void ExamSession::update()
 	if (m_guard == nullptr)
 	{
 		m_guard = std::make_unique<ExamGuard>(profileDirectory().toStdWString(),
-											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString());
+											  QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString(),
+											  m_violations);
 	}
 
 	if (m_guard->isBrowserRunning() == false &&
