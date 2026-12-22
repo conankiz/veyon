@@ -111,6 +111,8 @@ int main()
 	CHECK(IsIconic(findNotepad()) == FALSE);
 	CHECK(waitFor([&]() { return IsIconic(findNotepad()) && isForegroundOf(processId); }, 5));
 	CHECK(violations == 1);
+	// the guard looks at the windows every 250 ms and has to see it minimized first
+	Sleep(1000);
 	ShowWindow(findNotepad(), SW_RESTORE);
 	CHECK(waitFor([&]() { return violations == 2; }, 2));
 
