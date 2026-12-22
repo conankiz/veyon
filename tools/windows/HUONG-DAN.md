@@ -102,6 +102,8 @@ Mở lại Veyon Master để thấy hai nút **Start exam** và **End exam**.
 - **End exam**: đóng trang làm bài và mở khoá. Nhắc học viên nộp bài trước, phần chưa nộp sẽ mất.
 - Hết giờ: máy tự mở khoá nhưng trang làm bài vẫn mở để học viên kịp nộp. Đóng trang bằng Alt+F4.
 - Mất mạng, tắt máy giáo viên hoặc khởi động lại máy học viên: máy vẫn khoá đến khi hết giờ.
+  Riêng máy đang đóng băng Shadow Defender thì khởi động lại sẽ mất trạng thái thi và máy hết khoá: bấm lại
+  **Start exam** cho máy đó.
 - Thêm giờ: bấm **Start exam** với cùng trang và số phút mới (tính từ lúc bấm). Bài đang làm không bị tải lại.
 
 **Không chặn được**: Ctrl+Alt+Del (nhưng ứng dụng mở từ đó sẽ bị thu nhỏ), điện thoại, và tìm kiếm hoặc AI nằm
