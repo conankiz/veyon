@@ -23,7 +23,8 @@ public:
 		SignInAllowed,
 		Duration,
 		Error,
-		Screenshot
+		Screenshot,
+		UseChrome
 	};
 	Q_ENUM(Argument)
 

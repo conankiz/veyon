@@ -30,6 +30,7 @@ private:
 	static constexpr auto MaximumRecentExams = 20;
 
 	void loadExam(int index);
+	void selectBrowser(bool useChrome);
 	void validate();
 
 	const QJsonArray m_recentExams;
@@ -37,6 +38,7 @@ private:
 	QComboBox* m_url;
 	QPlainTextEdit* m_allowedSites;
 	QCheckBox* m_signInAllowed;
+	QComboBox* m_browser;
 	QSpinBox* m_duration;
 	QDialogButtonBox* m_buttonBox;
 };

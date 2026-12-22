@@ -16,11 +16,13 @@ struct ExamPlan
 	QUrl url{};
 	QStringList allowedSites{};
 	bool signInAllowed{false};
+	// Edge is used on computers without Chrome
+	bool useChrome{false};
 	int duration{DefaultDuration};
 
 	bool isValid() const;
 
-	// filters for the URLAllowlist policy of Edge
+	// filters for the URLAllowlist policy of Edge and Chrome
 	QStringList allowlist() const;
 
 	QJsonObject toJson() const;

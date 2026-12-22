@@ -20,7 +20,7 @@ for them. C++17/Qt 5+6, tabs, no exceptions.
 ## Own plugins
 - `plugins/networkdiscovery`: finds student computers by UDP broadcast
 - `plugins/demo`: sharing one window, sharing a student's screen
-- `plugins/exammode`: Edge in kiosk mode limited to the exam page
+- `plugins/exammode`: Edge or Chrome in kiosk mode limited to the exam page
   - `ExamPlan` (URL filters), `ExamSession` (server: time, registry policies, resume), `ExamGuard` (Win32 thread:
     keyboard hook, other windows), `ExamModeDialog`, `ExamModeFeaturePlugin`
   - state in `HKLM\SOFTWARE\Veyon Exam Mode`; CLI `feature start HOST ExamMode '{"websiteUrl":"...","duration":45}'`

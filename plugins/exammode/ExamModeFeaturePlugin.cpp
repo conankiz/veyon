@@ -84,6 +84,7 @@ bool ExamModeFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation op
 						   .addArgument(Argument::WebsiteUrl, plan.url.toString(QUrl::FullyEncoded))
 						   .addArgument(Argument::AllowedSites, arguments.value(argToString(Argument::AllowedSites)).toStringList())
 						   .addArgument(Argument::SignInAllowed, arguments.value(argToString(Argument::SignInAllowed)).toBool())
+						   .addArgument(Argument::UseChrome, arguments.value(argToString(Argument::UseChrome)).toBool())
 						   .addArgument(Argument::Duration, plan.duration),
 					   examControlInterfaces);
 
@@ -113,6 +114,7 @@ bool ExamModeFeaturePlugin::startFeature(VeyonMasterInterface& master, const Fea
 							  {{argToString(Argument::WebsiteUrl), plan.url.toString(QUrl::FullyEncoded)},
 							   {argToString(Argument::AllowedSites), plan.allowedSites},
 							   {argToString(Argument::SignInAllowed), plan.signInAllowed},
+							   {argToString(Argument::UseChrome), plan.useChrome},
 							   {argToString(Argument::Duration), plan.duration}},
 							  computerControlInterfaces);
 	}
@@ -198,6 +200,7 @@ bool ExamModeFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 		plan.url = ExamPlan::parseUrl(message.argument(Argument::WebsiteUrl).toString());
 		plan.allowedSites = message.argument(Argument::AllowedSites).toStringList();
 		plan.signInAllowed = message.argument(Argument::SignInAllowed).toBool();
+		plan.useChrome = message.argument(Argument::UseChrome).toBool();
 		plan.duration = message.argument(Argument::Duration).toInt();
 
 		const auto error = m_session.start(plan);
@@ -379,7 +382,7 @@ QString ExamModeFeaturePlugin::errorMessage(ExamSession::Error error)
 	switch (error)
 	{
 	case ExamSession::Error::Unsupported: return tr("only supported on Windows");
-	case ExamSession::Error::BrowserNotFound: return tr("Microsoft Edge is not installed");
+	case ExamSession::Error::BrowserNotFound: return tr("neither Microsoft Edge nor Google Chrome is installed");
 	case ExamSession::Error::PolicyNotWritable: return tr("no permission to restrict the browser");
 	default: break;
 	}

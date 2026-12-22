@@ -84,6 +84,7 @@ QJsonObject ExamPlan::toJson() const
 		{QStringLiteral("Url"), url.toString(QUrl::FullyEncoded)},
 		{QStringLiteral("AllowedSites"), QJsonArray::fromStringList(allowedSites)},
 		{QStringLiteral("SignInAllowed"), signInAllowed},
+		{QStringLiteral("UseChrome"), useChrome},
 		{QStringLiteral("Duration"), duration},
 	};
 }
@@ -95,6 +96,7 @@ ExamPlan ExamPlan::fromJson(const QJsonObject& json)
 	ExamPlan plan;
 	plan.url = parseUrl(json[QStringLiteral("Url")].toString());
 	plan.signInAllowed = json[QStringLiteral("SignInAllowed")].toBool();
+	plan.useChrome = json[QStringLiteral("UseChrome")].toBool();
 	plan.duration = json[QStringLiteral("Duration")].toInt();
 
 	const auto sites = json[QStringLiteral("AllowedSites")].toArray();
@@ -154,5 +156,5 @@ QString ExamPlan::siteFilter(const QString& input)
 
 bool ExamPlan::isSameExam(const ExamPlan& other) const
 {
-	return url == other.url && allowlist() == other.allowlist();
+	return url == other.url && allowlist() == other.allowlist() && useChrome == other.useChrome;
 }

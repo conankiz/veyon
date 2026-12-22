@@ -22,6 +22,7 @@ ExamModeDialog::ExamModeDialog(const QJsonArray& recentExams, QWidget* parent) :
 	m_url(new QComboBox(this)),
 	m_allowedSites(new QPlainTextEdit(this)),
 	m_signInAllowed(new QCheckBox(tr("Allow signing in with Google or Microsoft"), this)),
+	m_browser(new QComboBox(this)),
 	m_duration(new QSpinBox(this)),
 	m_buttonBox(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this))
 {
@@ -42,6 +43,10 @@ ExamModeDialog::ExamModeDialog(const QJsonArray& recentExams, QWidget* parent) :
 	m_allowedSites->setTabChangesFocus(true);
 	m_allowedSites->setMaximumHeight(90);
 
+	m_browser->addItem(tr("Microsoft Edge"), false);
+	m_browser->addItem(tr("Google Chrome (Microsoft Edge if not installed)"), true);
+	selectBrowser(ExamPlan::fromJson(m_recentExams.first().toObject()).useChrome);
+
 	m_duration->setRange(ExamPlan::MinimumDuration, ExamPlan::MaximumDuration);
 	m_duration->setValue(ExamPlan::DefaultDuration);
 	m_duration->setSuffix(tr(" minutes"));
@@ -56,6 +61,7 @@ ExamModeDialog::ExamModeDialog(const QJsonArray& recentExams, QWidget* parent) :
 	form->addRow(tr("Exam page"), m_url);
 	form->addRow(tr("Other allowed websites"), m_allowedSites);
 	form->addRow({}, m_signInAllowed);
+	form->addRow(tr("Browser"), m_browser);
 	form->addRow(tr("Duration"), m_duration);
 
 	auto layout = new QVBoxLayout(this);
@@ -80,6 +86,7 @@ ExamPlan ExamModeDialog::plan() const
 	ExamPlan plan;
 	plan.url = ExamPlan::parseUrl(m_url->currentText());
 	plan.signInAllowed = m_signInAllowed->isChecked();
+	plan.useChrome = m_browser->currentData().toBool();
 	plan.duration = m_duration->value();
 
 	const auto lines = m_allowedSites->toPlainText().split(QLatin1Char('\n'));
@@ -121,7 +128,15 @@ void ExamModeDialog::loadExam(int index)
 
 	m_allowedSites->setPlainText(exam.allowedSites.join(QLatin1Char('\n')));
 	m_signInAllowed->setChecked(exam.signInAllowed);
+	selectBrowser(exam.useChrome);
 	m_duration->setValue(exam.duration);
+}
+
+
+
+void ExamModeDialog::selectBrowser(bool useChrome)
+{
+	m_browser->setCurrentIndex(m_browser->findData(useChrome));
 }
 
 

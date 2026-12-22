@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QImage>
 #include <QJsonDocument>
+#include <QMap>
 #include <QSettings>
 
 #include "ExamGuard.h"
@@ -28,11 +29,30 @@ public:
 	}
 };
 
-class PolicySettings : public QSettings
+// contains the previous policies only
+class ChromeStateSettings : public QSettings
 {
 public:
-	PolicySettings() :
+	ChromeStateSettings() :
+		QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Veyon Exam Mode Chrome"), QSettings::NativeFormat)
+	{
+	}
+};
+
+class EdgePolicySettings : public QSettings
+{
+public:
+	EdgePolicySettings() :
 		QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Edge"), QSettings::NativeFormat)
+	{
+	}
+};
+
+class ChromePolicySettings : public QSettings
+{
+public:
+	ChromePolicySettings() :
+		QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\\Chrome"), QSettings::NativeFormat)
 	{
 	}
 };
@@ -42,8 +62,18 @@ const auto EndTimeKey = QStringLiteral("EndTime");
 const auto PreviousPoliciesKey = QStringLiteral("PreviousPolicies");
 const auto BlocklistKey = QStringLiteral("URLBlocklist");
 const auto AllowlistKey = QStringLiteral("URLAllowlist");
-const auto DeveloperToolsKey = QStringLiteral("DeveloperToolsAvailability");
-const auto SidebarKey = QStringLiteral("HubsSidebarEnabled");
+
+// a browser ignores the policies it does not know
+const QMap<QString, int> ToolPolicies{
+	{QStringLiteral("DeveloperToolsAvailability"), 2},
+	// side bar of Edge with Copilot
+	{QStringLiteral("HubsSidebarEnabled"), 0},
+	// side panels of Chrome with Google Lens, AI Mode and Gemini
+	{QStringLiteral("LensOverlaySettings"), 1},
+	{QStringLiteral("AIModeSettings"), 1},
+	{QStringLiteral("GeminiSettings"), 1},
+	{QStringLiteral("SearchContentSharingSettings"), 1},
+};
 
 QStringList policyKeys(QSettings& policies)
 {
@@ -59,7 +89,8 @@ QStringList policyKeys(QSettings& policies)
 		}
 	}
 
-	for (const auto& key : {DeveloperToolsKey, SidebarKey})
+	const auto toolPolicies = ToolPolicies.keys();
+	for (const auto& key : toolPolicies)
 	{
 		if (policies.contains(key))
 		{
@@ -72,7 +103,8 @@ QStringList policyKeys(QSettings& policies)
 
 void removePolicies(QSettings& policies)
 {
-	for (const auto& key : {BlocklistKey, AllowlistKey, DeveloperToolsKey, SidebarKey})
+	const auto keys = QStringList{BlocklistKey, AllowlistKey} + ToolPolicies.keys();
+	for (const auto& key : keys)
 	{
 		policies.remove(key);
 	}
@@ -121,8 +153,7 @@ void ExamSession::resume()
 	}
 
 	vInfo() << "resuming exam until" << m_endTime;
-	PolicySettings policies;
-	applyPolicies(policies, state, m_plan.allowlist());
+	applyBrowserPolicies(m_plan.allowlist());
 	m_active = true;
 	update();
 	m_timer.start(UpdateInterval);
@@ -142,7 +173,7 @@ ExamSession::Error ExamSession::start(const ExamPlan& plan)
 		return Error::Unsupported;
 	}
 
-	if (ExamGuard::browserPath().empty())
+	if (browserPath(plan.useChrome).isEmpty())
 	{
 		return Error::BrowserNotFound;
 	}
@@ -150,13 +181,11 @@ ExamSession::Error ExamSession::start(const ExamPlan& plan)
 	// only the time changes: keep the page with the answers entered so far
 	const auto keepBrowser = m_active && m_plan.isSameExam(plan);
 
-	StateSettings state;
-	PolicySettings policies;
-	if (applyPolicies(policies, state, plan.allowlist()) == false)
+	if (applyBrowserPolicies(plan.allowlist()) == false)
 	{
 		if (m_active == false)
 		{
-			restorePolicies(policies, state);
+			restoreBrowserPolicies();
 		}
 		return Error::PolicyNotWritable;
 	}
@@ -219,8 +248,10 @@ bool ExamSession::applyPolicies(QSettings& policies, QSettings& state, const QSt
 	{
 		policies.setValue(QStringLiteral("%1/%2").arg(AllowlistKey).arg(i + 1), allowlist[i]);
 	}
-	policies.setValue(DeveloperToolsKey, 2);
-	policies.setValue(SidebarKey, 0);
+	for (auto it = ToolPolicies.constBegin(); it != ToolPolicies.constEnd(); ++it)
+	{
+		policies.setValue(it.key(), it.value());
+	}
 	policies.sync();
 
 	return policies.status() == QSettings::NoError;
@@ -256,6 +287,34 @@ void ExamSession::restorePolicies(QSettings& policies, QSettings& state)
 		state.clear();
 		state.sync();
 	}
+}
+
+
+
+// both browsers are restricted, as the exam can be started again with the other one
+bool ExamSession::applyBrowserPolicies(const QStringList& allowlist)
+{
+	StateSettings edgeState;
+	EdgePolicySettings edgePolicies;
+	ChromeStateSettings chromeState;
+	ChromePolicySettings chromePolicies;
+
+	return applyPolicies(edgePolicies, edgeState, allowlist) &&
+		   applyPolicies(chromePolicies, chromeState, allowlist);
+}
+
+
+
+void ExamSession::restoreBrowserPolicies()
+{
+	// resume() looks for the state of Edge, so it has to be removed last
+	ChromeStateSettings chromeState;
+	ChromePolicySettings chromePolicies;
+	restorePolicies(chromePolicies, chromeState);
+
+	StateSettings edgeState;
+	EdgePolicySettings edgePolicies;
+	restorePolicies(edgePolicies, edgeState);
 }
 
 
@@ -313,9 +372,7 @@ void ExamSession::finish()
 	m_active = false;
 	m_guard.reset();
 
-	StateSettings state;
-	PolicySettings policies;
-	restorePolicies(policies, state);
+	restoreBrowserPolicies();
 
 	vInfo() << "exam finished";
 }
@@ -370,18 +427,39 @@ void ExamSession::launchBrowser()
 		return;
 	}
 
-	VeyonCore::platform().coreFunctions().runProgramAsUser(
-		QString::fromStdWString(ExamGuard::browserPath()),
-		{
-			QStringLiteral("--kiosk"),
-			m_plan.url.toString(QUrl::FullyEncoded),
-			QStringLiteral("--edge-kiosk-type=public-browsing"),
-			// otherwise the page is reset after 5 minutes without input
-			QStringLiteral("--kiosk-idle-timeout-minutes=0"),
-			QStringLiteral("--no-first-run"),
-			QStringLiteral("--user-data-dir=") + profileDirectory(),
-		},
-		user, {});
+	const auto program = browserPath(m_plan.useChrome);
+	QStringList parameters{
+		QStringLiteral("--kiosk"),
+		m_plan.url.toString(QUrl::FullyEncoded),
+		QStringLiteral("--no-first-run"),
+	};
+
+	if (program == QString::fromStdWString(ExamGuard::chromePath()))
+	{
+		parameters << QStringLiteral("--incognito")
+				   << QStringLiteral("--no-default-browser-check")
+				   // still recognized by ExamGuard as it starts with the directory
+				   << QStringLiteral("--user-data-dir=") + profileDirectory() + QStringLiteral("-Chrome");
+	}
+	else
+	{
+		parameters << QStringLiteral("--edge-kiosk-type=public-browsing")
+				   // otherwise the page is reset after 5 minutes without input
+				   << QStringLiteral("--kiosk-idle-timeout-minutes=0")
+				   << QStringLiteral("--user-data-dir=") + profileDirectory();
+	}
+
+	VeyonCore::platform().coreFunctions().runProgramAsUser(program, parameters, user, {});
+}
+
+
+
+QString ExamSession::browserPath(bool useChrome)
+{
+	const auto edge = QString::fromStdWString(ExamGuard::edgePath());
+	const auto chrome = QString::fromStdWString(ExamGuard::chromePath());
+
+	return (useChrome && chrome.isEmpty() == false) || edge.isEmpty() ? chrome : edge;
 }
 
 

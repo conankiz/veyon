@@ -1,4 +1,4 @@
-// Checks ExamGuard with Microsoft Edge on a real Windows desktop: built and run by the Windows CI workflow.
+// Checks ExamGuard with Microsoft Edge or, with the parameter "chrome", Google Chrome on a real Windows desktop: built and run by the Windows CI workflow.
 #include <windows.h>
 
 #include <cstdio>
@@ -75,15 +75,16 @@ static bool canPress(WORD key)
 	return pressed;
 }
 
-int main()
+int main(int argc, char** argv)
 {
+	const auto useChrome = argc > 1 && std::string(argv[1]) == "chrome";
 	const std::wstring profile = L"C:\\ProgramData\\VeyonExamBrowser-Test";
 
 	start(L"notepad.exe");
 	CHECK(waitFor([]() { return findNotepad() && IsIconic(findNotepad()) == FALSE; }, 10));
 	CHECK(canPress(VK_F12));
 
-	const auto browser = ExamGuard::browserPath();
+	const auto browser = useChrome ? ExamGuard::chromePath() : ExamGuard::edgePath();
 	std::printf("browser: %ls\n", browser.c_str());
 	CHECK(browser.empty() == false);
 
@@ -95,14 +96,23 @@ int main()
 	CHECK(canPress(VK_LWIN) == false);
 	CHECK(canPress('A'));
 
-	const auto processId = start(L"\"" + browser + L"\" --kiosk https://example.com --edge-kiosk-type=public-browsing "
-								 L"--kiosk-idle-timeout-minutes=0 --no-first-run --user-data-dir=" + profile);
+	const std::wstring parameters = useChrome ?
+		L"--incognito --no-default-browser-check --user-data-dir=" + profile + L"-Chrome" :
+		L"--edge-kiosk-type=public-browsing --kiosk-idle-timeout-minutes=0 --user-data-dir=" + profile;
+	const auto processId = start(L"\"" + browser + L"\" --kiosk https://example.com --no-first-run " + parameters);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning(); }, 30));
 	CHECK(waitFor([&]() { return isForegroundOf(processId); }, 30));
 	Sleep(6000);
 	std::printf("foreground: %ls\n", foregroundTitle().c_str());
 
-	CHECK(IsZoomed(GetForegroundWindow()));
+	// Chrome covers the whole screen and has no close button
+	RECT rect{};
+	GetWindowRect(GetForegroundWindow(), &rect);
+	std::printf("window: %ld,%ld - %ld,%ld\n", rect.left, rect.top, rect.right, rect.bottom);
+	CHECK(useChrome ? rect.left == 0 && rect.top == 0 && rect.right == GetSystemMetrics(SM_CXSCREEN) &&
+					  rect.bottom == GetSystemMetrics(SM_CYSCREEN) &&
+					  (GetWindowLongPtrW(GetForegroundWindow(), GWL_STYLE) & WS_CAPTION) != WS_CAPTION :
+					  IsZoomed(GetForegroundWindow()) != FALSE);
 
 	// switching to another application: it stays visible for a screenshot before it is minimized
 	CHECK(violations.count() == 0);

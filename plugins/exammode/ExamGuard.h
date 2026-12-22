@@ -68,7 +68,10 @@ public:
 	}
 
 	static bool isSupported();
-	static std::wstring browserPath();
+	// empty if not installed for all users
+	static std::wstring edgePath();
+	static std::wstring chromePath();
+
 	static void closeBrowser(const std::wstring& profileDirectory);
 
 	// makes the taskbar visible again if a guard could not do it, e.g. after a crash
