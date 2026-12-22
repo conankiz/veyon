@@ -8,12 +8,11 @@
 #include <QObject>
 #include <QTimer>
 
-#include <atomic>
 #include <memory>
 
+#include "ExamGuard.h"
 #include "ExamPlan.h"
 
-class ExamGuard;
 class QSettings;
 
 // The exam running on this computer. It is stored in the registry so that it continues after a
@@ -47,8 +46,11 @@ public:
 	// number of applications opened during exams since the start of the server
 	int violations() const
 	{
-		return m_violations;
+		return m_violations.count();
 	}
+
+	// PNG image of the screen at the time of the last violation, empty if it could not be captured
+	QByteArray screenshot();
 
 	static bool applyPolicies(QSettings& policies, QSettings& state, const QStringList& allowlist);
 	static void restorePolicies(QSettings& policies, QSettings& state);
@@ -58,6 +60,7 @@ public:
 
 private:
 	static constexpr auto UpdateInterval = 1000;
+	static constexpr auto MaximumScreenshotSize = 4 * 1024 * 1024;
 	static constexpr auto BrowserStartTimeout = 10000;
 
 	void setEndTime(const QDateTime& endTime);
@@ -72,6 +75,8 @@ private:
 	bool m_active{false};
 	QTimer m_timer;
 	QElapsedTimer m_browserStart;
-	std::atomic<int> m_violations{0};
+	ExamViolations m_violations;
+	QByteArray m_screenshot{};
+	int m_screenshotViolation{0};
 	std::unique_ptr<ExamGuard> m_guard;
 };

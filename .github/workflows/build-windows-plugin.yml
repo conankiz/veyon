@@ -100,7 +100,7 @@ jobs:
           ./DemoWindowListTest.exe
       - name: Test exam guard with Microsoft Edge
         run: |
-          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi
+          g++ -std=c++17 -Wall -O1 tests/windows/ExamGuardTest.cpp plugins/exammode/ExamGuard.cpp -o ExamGuardTest.exe -ldwmapi -lgdi32
           ./ExamGuardTest.exe
       # install the official release silently and check that it loads the plugin
       - name: Smoke test with official Veyon ${{ env.VEYON_VERSION }}
@@ -229,7 +229,7 @@ jobs:
           Start-Sleep 5
           & $screenshots | Format-Table Name, Length
           if ((& $screenshots).Count -ne 1) { throw "more than one screenshot for one application" }
-          # as with Ctrl+Alt+Del: the server sends a black screen when the desktop has been switched
+          # as with Ctrl+Alt+Del: Veyon Server sends a black screen when the desktop has been switched
           Add-Type -AssemblyName System.Drawing
           $desktop = [Test.Window]::OpenDesktop("Default", 0, $false, 0x10000000)
           $otherDesktop = [Test.Window]::CreateDesktop("Other", [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
@@ -249,7 +249,13 @@ jobs:
             Write-Output "$($file.Name): $black of $total pixels black"
             if ($black * 2 -ge $total) { throw "black screenshot" }
           }
-          Get-Content "$env:TEMP\VeyonMaster*.log" -ErrorAction SilentlyContinue | Select-String "waiting for screen|application opened"
+          $masterLog = Get-Content "$env:TEMP\VeyonMaster*.log" | ForEach-Object { $_ -replace "\x1b\[[0-9;]*m" } | Where-Object { $_ -match "application opened" }
+          $masterLog
+          if (@($masterLog -match "screenshot size: *[1-9]").Count -lt 4) { throw "screen not captured on the computer of the student" }
+          # last screenshot for a look at it
+          $image = [Drawing.Bitmap]::new($file.FullName); $small = [Drawing.Bitmap]::new($image, 640, 480); $stream = [IO.MemoryStream]::new()
+          $small.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Output "IMG:$([Convert]::ToBase64String($stream.ToArray()))"
+          $image.Dispose()
           Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode

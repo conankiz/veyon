@@ -21,5 +21,5 @@ build_veyon_plugin(exammode
 set_source_files_properties(ExamGuard.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 
 if(WIN32)
-	target_link_libraries(exammode PRIVATE dwmapi)
+	target_link_libraries(exammode PRIVATE dwmapi gdi32)
 endif()

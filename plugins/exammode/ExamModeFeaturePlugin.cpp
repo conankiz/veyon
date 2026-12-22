@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Veyon Community
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <QImage>
+#include <QDateTime>
+#include <QDir>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPointer>
 
 #include "ExamModeConfiguration.h"
 #include "ExamModeDialog.h"
 #include "ExamModeFeaturePlugin.h"
+#include "Filesystem.h"
+#include "PlatformFilesystemFunctions.h"
 #include "Screenshot.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
@@ -158,12 +162,15 @@ bool ExamModeFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Point
 		return true;
 
 	case FeatureCommand::ReportViolation:
-		vInfo() << "application opened during exam on" << computerControlInterface;
+	{
+		const auto imageData = message.argument(Argument::Screenshot).toByteArray();
+		vInfo() << "application opened during exam on" << computerControlInterface << "screenshot size:" << imageData.size();
 		if (VeyonCore::component() == VeyonCore::Component::Master)
 		{
-			takeScreenshot(computerControlInterface);
+			takeScreenshot(computerControlInterface, imageData);
 		}
 		return true;
+	}
 
 	default:
 		break;
@@ -234,7 +241,8 @@ void ExamModeFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& serve
 	if (reportedViolations.isValid())
 	{
 		server.sendFeatureMessageReply(messageContext,
-									   FeatureMessage{m_startExamFeature.uid(), FeatureCommand::ReportViolation});
+									   FeatureMessage{m_startExamFeature.uid(), FeatureCommand::ReportViolation}
+										   .addArgument(Argument::Screenshot, m_session.screenshot()));
 	}
 }
 
@@ -275,7 +283,8 @@ void ExamModeFeaturePlugin::showError(const ComputerControlInterface::Pointer& c
 
 
 
-void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface)
+void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface,
+										   const QByteArray& imageData)
 {
 	// the master has another connection to its own computer which is not shown
 	if (computerControlInterface->updateMode() == ComputerControlInterface::UpdateMode::Disabled)
@@ -290,52 +299,77 @@ void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Point
 	}
 	lastScreenshot.start();
 
+	const auto image = QImage::fromData(imageData, "PNG");
+	if (image.isNull() == false)
+	{
+		saveScreenshot(computerControlInterface, image);
+		return;
+	}
+
 	// the pointer passed to feature plugins does not keep the interface alive
 	auto controlInterface = computerControlInterface.data();
 	QTimer::singleShot(ScreenshotDelay, controlInterface, [controlInterface]() {
-		takeScreenshotOfContents(controlInterface, QDeadlineTimer(ScreenshotTimeout));
+		if (controlInterface->hasValidFramebuffer())
+		{
+			Screenshot().take(controlInterface->weakPointer());
+		}
 	});
 }
 
 
 
-void ExamModeFeaturePlugin::takeScreenshotOfContents(ComputerControlInterface* computerControlInterface, QDeadlineTimer deadline)
+// like Screenshot::take(), which only supports the framebuffer; that one can be black after Ctrl+Alt+Del
+void ExamModeFeaturePlugin::saveScreenshot(const ComputerControlInterface::Pointer& computerControlInterface, QImage image)
 {
-	const auto valid = computerControlInterface->hasValidFramebuffer();
-
-	if (deadline.hasExpired() == false && (valid == false || isBlack(computerControlInterface->framebuffer())))
+	auto user = computerControlInterface->userLoginName();
+	if (user.isEmpty())
 	{
-		vDebug() << "waiting for screen contents," << deadline.remainingTime() << "ms left";
-		QTimer::singleShot(ScreenshotRetryInterval, computerControlInterface, [computerControlInterface, deadline]() {
-			takeScreenshotOfContents(computerControlInterface, deadline);
-		});
+		user = Screenshot::tr("unknown");
+	}
+	const auto host = computerControlInterface->computer().hostName();
+	const auto now = QDateTime::currentDateTime();
+	const auto date = now.date().toString(Qt::ISODate);
+	const auto time = now.time().toString(Qt::ISODate);
+
+	const auto directory = VeyonCore::filesystem().screenshotDirectoryPath();
+	QFile file(directory + QDir::separator() + Screenshot::constructFileName(user, host, now.date(), now.time()));
+	if (VeyonCore::filesystem().ensurePathExists(directory) == false ||
+		VeyonCore::platform().filesystemFunctions().openFileSafely(&file, QFile::WriteOnly | QFile::Truncate,
+																   QFile::ReadOwner | QFile::WriteOwner) == false)
+	{
+		vCritical() << "could not write" << file.fileName();
 		return;
 	}
 
-	if (valid)
+	if (computerControlInterface->userFullName().isEmpty() == false)
 	{
-		Screenshot().take(computerControlInterface->weakPointer());
+		user = QStringLiteral("%1 (%2)").arg(user, computerControlInterface->userFullName());
 	}
-}
+	const auto caption = QStringLiteral("%1@%2 %3 %4").arg(user, host, date, time);
 
+	static constexpr auto Margin = 14;
+	static constexpr auto Padding = 7;
 
+	image = image.convertToFormat(QImage::Format_RGB32);
+	QPainter painter(&image);
+	auto font = painter.font();
+	font.setPointSize(14);
+	font.setBold(true);
+	painter.setFont(font);
+	auto rect = painter.fontMetrics().boundingRect(caption).adjusted(-Padding, -Padding, Padding, Padding);
+	rect.moveBottomLeft({Margin, image.height() - Margin});
+	painter.fillRect(rect, QColor(255, 255, 255, 160));
+	painter.drawText(rect, Qt::AlignCenter, caption);
+	painter.end();
 
-bool ExamModeFeaturePlugin::isBlack(const QImage& image)
-{
-	static constexpr auto Step = 16;
+	image.setText(Screenshot::metaDataKey(Screenshot::MetaData::User), user);
+	image.setText(Screenshot::metaDataKey(Screenshot::MetaData::Host), host);
+	image.setText(Screenshot::metaDataKey(Screenshot::MetaData::Date), date);
+	image.setText(Screenshot::metaDataKey(Screenshot::MetaData::Time), time);
+	image.save(&file, "PNG", 50);
+	file.close();
 
-	auto black = 0;
-	auto total = 0;
-	for (int y = 0; y < image.height(); y += Step)
-	{
-		for (int x = 0; x < image.width(); x += Step)
-		{
-			black += (image.pixel(x, y) & RGB_MASK) == 0 ? 1 : 0;
-			++total;
-		}
-	}
-
-	return black * 2 >= total;
+	Q_EMIT VeyonCore::filesystem().screenshotDirectoryModified();
 }
 
 
