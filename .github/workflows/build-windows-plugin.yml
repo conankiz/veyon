@@ -55,13 +55,20 @@ jobs:
             mingw-w64-x86_64-toolchain
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-qt6-base
-            mingw-w64-x86_64-qt6-5compat
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-lzo2
             mingw-w64-x86_64-libjpeg-turbo
             mingw-w64-x86_64-libpng
             mingw-w64-x86_64-zlib
             git
+      # required by QCA; no longer packaged for MINGW64 either
+      - name: Qt5Compat
+        run: |
+          version=$(pacman -Q mingw-w64-x86_64-qt6-base | sed 's/.* //; s/-.*//')
+          git clone --depth 1 --branch "v$version" https://github.com/qt/qt5compat.git /tmp/qt5compat
+          cmake -S /tmp/qt5compat -B /tmp/qt5compat/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=/mingw64
+          ninja -C /tmp/qt5compat/build install
       # QCA (headers and import library for veyon-core) is no longer packaged for MINGW64
       - name: QCA
         run: |
