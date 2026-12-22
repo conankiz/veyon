@@ -154,6 +154,7 @@ jobs:
           if ((Get-FileHash C:\Veyon\plugins\networkdiscovery.dll).Hash -ne (Get-FileHash C:\VeyonUpdate\networkdiscovery.dll).Hash) { throw "plugin in use was not updated" }
           Write-Output "OK: plugin loaded by official Veyon $env:VEYON_VERSION, auto-update works"
       - name: Test exam mode with the official Veyon server
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -162,6 +163,18 @@ jobs:
           $blocklist = { (Get-ItemProperty "$edge\URLBlocklist" -ErrorAction SilentlyContinue)."1" }
           $browsers = { @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match "VeyonExamBrowser" -and $_.CommandLine -notmatch "--type=" }) }
           $waitFor = { param($condition, $seconds, $message) for ($i = 0; $i -lt $seconds; $i++) { if (& $condition) { return }; Start-Sleep 1 }; Get-ChildItem C:\Windows\Temp\Veyon*.log | ForEach-Object { Get-Content $_ -Tail 40 }; throw $message }
+          # opens a page in another Edge and waits for the title of the window; a blocked page has the host name as title
+          $openPage = { param($url, $title)
+            $testProfile = "C:\EdgeTest-$([guid]::NewGuid().ToString('N'))"
+            $process = Start-Process "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" -PassThru -ArgumentList "--inprivate","--no-first-run","--user-data-dir=$testProfile",$url
+            $seen = ""
+            for ($i = 0; $i -lt 30 -and $seen -cnotmatch $title; $i++) { Start-Sleep 1; $process.Refresh(); $seen = $process.MainWindowTitle }
+            Start-Sleep 2; $process.Refresh(); $seen = $process.MainWindowTitle
+            Stop-Process -Id $process.Id -Force
+            Write-Output "$url -> $seen"
+            if ($seen -cnotmatch $title) { throw "unexpected page for $url" }
+          }
+          & $openPage "https://www.wikipedia.org" "^Wikipedia"
           & $cli authkeys create exam
           & $cli config set Authentication/Method 1
           & $cli config set Logging/LogLevel 5
@@ -180,13 +193,8 @@ jobs:
           (& $browsers).CommandLine
 
           # Edge itself has to follow the lists, also in InPrivate mode as used in kiosk mode
-          $msedge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          foreach ($url in "https://example.com", "https://www.wikipedia.org") {
-            $dom = & $msedge --headless --inprivate --disable-gpu --no-first-run "--user-data-dir=$env:TEMP\edge-policy-test" --dump-dom $url 2>$null | Out-String
-            $blocked = $dom -match "ERR_BLOCKED_BY_ADMINISTRATOR"
-            Write-Output "$url blocked: $blocked ($($dom.Length) characters)"
-            if ($blocked -ne ($url -match "wikipedia")) { throw "wrong result for $url" }
-          }
+          & $openPage "https://example.com" "Example Domain"
+          & $openPage "https://www.wikipedia.org" "^www.wikipedia.org"
 
           # a closed browser is started again
           Stop-Process -Id (& $browsers).ProcessId -Force
