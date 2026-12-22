@@ -216,10 +216,20 @@ jobs:
           Start-Sleep 15
           if ((& $screenshots).Count -ne 0) { throw "screenshot without violation" }
           $notepad = Start-Process notepad.exe -PassThru
+          # programs started by this script stay in the background: activate it as if started by the student
+          Add-Type -Namespace Test -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd); [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr info);'
+          $notepad.WaitForInputIdle() | Out-Null
+          [Test.Window]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [Test.Window]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
+          [Test.Window]::SetForegroundWindow($notepad.MainWindowHandle)
           & $waitFor { (& $screenshots).Count -ge 1 } 15 "no screenshot taken"
           Start-Sleep 5
           & $screenshots | Format-Table Name, Length
           if ((& $screenshots).Count -ne 1) { throw "more than one screenshot for one application" }
+          Add-Type -AssemblyName System.Drawing
+          $image = [Drawing.Image]::FromFile((& $screenshots)[0].FullName)
+          $small = [Drawing.Bitmap]::new($image, 640, [int](640 * $image.Height / $image.Width))
+          $small.Save("$env:TEMP\s.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
+          Write-Output "IMG:$([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\s.jpg")))"
           Stop-Process -Id $master.Id, $notepad.Id -Force
 
           & $cli feature stop 127.0.0.1 ExamMode

@@ -102,6 +102,8 @@ int main()
 	Sleep(6000);
 	std::printf("foreground: %ls\n", foregroundTitle().c_str());
 
+	CHECK(IsZoomed(GetForegroundWindow()));
+
 	// switching to another application: it stays visible for a screenshot before it is minimized
 	CHECK(violations == 0);
 	ShowWindow(findNotepad(), SW_RESTORE);
@@ -114,7 +116,17 @@ int main()
 	// the guard looks at the windows every 250 ms and has to see it minimized first
 	Sleep(1000);
 	ShowWindow(findNotepad(), SW_RESTORE);
+	SetForegroundWindow(findNotepad());
 	CHECK(waitFor([&]() { return violations == 2; }, 2));
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
+	Sleep(1000);
+
+	// a window which shows up behind the browser is minimized without being reported
+	ShowWindow(findNotepad(), SW_SHOWNOACTIVATE);
+	CHECK(isForegroundOf(processId));
+	Sleep(500);
+	CHECK(waitFor([]() { return IsIconic(findNotepad()) != FALSE; }, 5));
+	CHECK(violations == 2);
 
 	ExamGuard::closeBrowser(profile);
 	CHECK(waitFor([&]() { return guard->isBrowserRunning() == false; }, 10));

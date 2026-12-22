@@ -25,6 +25,8 @@ constexpr auto ProcessCacheLifetime = 2000;
 constexpr auto StartupTime = 5000;
 // leaves the teacher's computer enough time to take a screenshot
 constexpr auto MinimizeDelay = 3000;
+// a new window may take a moment to become the active one; those opened in the background are no violation
+constexpr auto ActivationTime = 1000;
 constexpr auto BrowserFileName = L"msedge.exe";
 
 class Handle
@@ -193,6 +195,14 @@ bool isApplicationWindow(HWND hwnd)
 		   ((exStyle & WS_EX_TOOLWINDOW) == 0 && GetWindow(hwnd, GW_OWNER) == nullptr);
 }
 
+// not in full screen mode, which web pages can request; there the window has no title bar
+bool canBeMaximized(HWND hwnd)
+{
+	const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+	return IsZoomed(hwnd) == FALSE && IsIconic(hwnd) == FALSE &&
+		   (style & WS_CAPTION) == WS_CAPTION && (style & WS_MAXIMIZEBOX) != 0;
+}
+
 void setTaskbarVisible(bool visible)
 {
 	for (const auto taskbarClass : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
@@ -272,20 +282,27 @@ public:
 
 		m_browserWindow = nullptr;
 		m_now = now;
+		m_foreground = GetForegroundWindow();
 		EnumWindows([](HWND hwnd, LPARAM self) -> BOOL {
 			reinterpret_cast<Enforcer*>(self)->visit(hwnd);
 			return TRUE;
 		}, reinterpret_cast<LPARAM>(this));
 
 		// a window which is minimized or closed and shows up again is another violation
-		for (auto it = m_minimizeTimes.begin(); it != m_minimizeTimes.end();)
+		for (auto it = m_intruders.begin(); it != m_intruders.end();)
 		{
-			it = isApplicationWindow(it->first) ? std::next(it) : m_minimizeTimes.erase(it);
+			it = isApplicationWindow(it->first) ? std::next(it) : m_intruders.erase(it);
 		}
 
-		const auto foreground = GetForegroundWindow();
-		const auto minimizeTime = m_minimizeTimes.find(foreground);
-		if (minimizeTime != m_minimizeTimes.end() && now < minimizeTime->second)
+		if (m_browserWindow && canBeMaximized(m_browserWindow))
+		{
+			ShowWindowAsync(m_browserWindow, SW_MAXIMIZE);
+		}
+
+		const auto foreground = m_foreground;
+		const auto intruder = m_intruders.find(foreground);
+		if (intruder != m_intruders.end() &&
+			(intruder->second.minimizeTime == 0 || now < intruder->second.minimizeTime))
 		{
 			return m_browserProcesses.empty() == false;
 		}
@@ -360,25 +377,52 @@ private:
 		}
 		else if (windowType == Type::Other && minimized == false)
 		{
-			const auto isNew = m_minimizeTimes.count(hwnd) == 0;
-			if (isNew && m_now - m_startTime > StartupTime)
-			{
-				m_minimizeTimes[hwnd] = m_now + MinimizeDelay;
-				++m_violations;
-			}
-			else if (isNew || m_now >= m_minimizeTimes[hwnd])
-			{
-				ShowWindowAsync(hwnd, SW_MINIMIZE);
-			}
+			visitIntruder(hwnd);
 		}
 	}
+
+	void visitIntruder(HWND hwnd)
+	{
+		if (m_now - m_startTime <= StartupTime)
+		{
+			ShowWindowAsync(hwnd, SW_MINIMIZE);
+			return;
+		}
+
+		auto& intruder = m_intruders.emplace(hwnd, Intruder{m_now, 0}).first->second;
+		if (intruder.minimizeTime == 0)
+		{
+			if (hwnd == m_foreground || GetWindow(m_foreground, GW_OWNER) == hwnd ||
+				(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+			{
+				intruder.minimizeTime = m_now + MinimizeDelay;
+				++m_violations;
+			}
+			else if (m_now - intruder.firstSeen >= ActivationTime)
+			{
+				intruder.minimizeTime = m_now;
+			}
+		}
+
+		if (intruder.minimizeTime != 0 && m_now >= intruder.minimizeTime)
+		{
+			ShowWindowAsync(hwnd, SW_MINIMIZE);
+		}
+	}
+
+	struct Intruder
+	{
+		ULONGLONG firstSeen;
+		ULONGLONG minimizeTime;
+	};
 
 	const std::wstring& m_profileDirectory;
 	const std::wstring& m_trustedDirectory;
 	std::atomic<int>& m_violations;
 	const ULONGLONG m_startTime{GetTickCount64()};
 	ULONGLONG m_now{0};
-	std::map<HWND, ULONGLONG> m_minimizeTimes;
+	HWND m_foreground{nullptr};
+	std::map<HWND, Intruder> m_intruders;
 	std::map<DWORD, Type> m_processes;
 	std::vector<DWORD> m_browserProcesses;
 	ULONGLONG m_cacheTime{0};
