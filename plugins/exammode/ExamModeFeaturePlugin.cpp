@@ -276,6 +276,12 @@ void ExamModeFeaturePlugin::showError(const ComputerControlInterface::Pointer& c
 
 void ExamModeFeaturePlugin::takeScreenshot(const ComputerControlInterface::Pointer& computerControlInterface)
 {
+	// the master has another connection to its own computer which is not shown
+	if (computerControlInterface->updateMode() == ComputerControlInterface::UpdateMode::Disabled)
+	{
+		return;
+	}
+
 	auto& lastScreenshot = m_lastScreenshots[computerControlInterface->computer().networkObjectUid()];
 	if (lastScreenshot.isValid() && lastScreenshot.hasExpired(MinimumScreenshotInterval) == false)
 	{
